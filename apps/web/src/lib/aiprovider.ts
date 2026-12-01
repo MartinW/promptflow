@@ -1,11 +1,13 @@
 import "server-only";
 import { gateway, type ModelMessage, streamText } from "ai";
+import { runs, tasks } from "@trigger.dev/sdk";
 import { langfuseSpanProcessor } from "@/instrumentation";
 import type { Prompt } from "@promptflow/core";
 
-export type Provider = "vercel" | "openrouter";
+export type Provider = "triggerdev" | "vercel" | "openrouter";
 
 export function pickProvider(): Provider | null {
+  if (process.env.TRIGGER_SECRET_KEY) return "triggerdev";
   if (process.env.AI_GATEWAY_API_KEY) return "vercel";
   if (process.env.OPENROUTER_API_KEY) return "openrouter";
   return null;
@@ -83,6 +85,76 @@ export function streamViaVercel(opts: VercelStreamOptions): ReadableStream<Uint8
         controller.close();
         // Push spans to Langfuse the moment the stream ends instead of waiting
         // on a batch timer. Best-effort — never let flush break the response.
+        try {
+          await langfuseSpanProcessor.forceFlush();
+        } catch {
+          // ignore
+        }
+      }
+    },
+  });
+}
+
+export interface TriggerDevRunOptions {
+  messages: { role: string; content: string }[];
+  model: string;
+  prompt: Prompt;
+}
+
+const TRIGGER_DEV_RUN_TIMEOUT_MS = 90_000;
+
+/**
+ * Run a Playground generation as a Trigger.dev task (`playground-generate`)
+ * instead of calling the model inline. Triggers the task, then polls for
+ * completion with `runs.poll` — `tasks.triggerAndWait` only works from inside
+ * another task's run function, and this is a plain Next.js route handler.
+ */
+export function runViaTriggerDev(opts: TriggerDevRunOptions): ReadableStream<Uint8Array> {
+  const startedAt = Date.now();
+  const encoder = new TextEncoder();
+
+  return new ReadableStream<Uint8Array>({
+    async start(controller) {
+      function send(event: object) {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+      }
+
+      let runId: string | undefined;
+      try {
+        const handle = await tasks.trigger("playground-generate", {
+          messages: opts.messages,
+          model: opts.model,
+          promptName: opts.prompt.name,
+          promptVersion: opts.prompt.version,
+        });
+        runId = handle.id;
+
+        const timeout = new Promise<never>((_, reject) => {
+          setTimeout(() => reject(new Error("Trigger.dev run timed out")), TRIGGER_DEV_RUN_TIMEOUT_MS);
+        });
+        const run = await Promise.race([runs.poll(handle.id), timeout]);
+
+        if (!run.isSuccess || !run.output) {
+          throw new Error(run.error?.message ?? `Trigger.dev run ${run.status.toLowerCase()}`);
+        }
+
+        const output = run.output as { text: string; usage?: Record<string, number | undefined> };
+        send({ type: "token", content: output.text });
+        send({
+          type: "done",
+          latencyMs: Date.now() - startedAt,
+          usage: output.usage,
+        });
+      } catch (err) {
+        if (runId) {
+          await runs.cancel(runId).catch(() => {});
+        }
+        send({
+          type: "error",
+          message: err instanceof Error ? err.message : String(err),
+        });
+      } finally {
+        controller.close();
         try {
           await langfuseSpanProcessor.forceFlush();
         } catch {

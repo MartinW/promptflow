@@ -1,5 +1,5 @@
 import { isPlaceholder, renderPrompt, type Prompt } from "@promptflow/core";
-import { pickProvider, streamViaVercel } from "@/lib/aiprovider";
+import { pickProvider, runViaTriggerDev, streamViaVercel } from "@/lib/aiprovider";
 import { getServerClient, isLangfuseConfigured } from "@/lib/server-client";
 import { langfuseSpanProcessor } from "@/instrumentation";
 import { startObservation, LangfuseOtelSpanAttributes, type LangfuseGenerationAttributes } from "@langfuse/tracing";
@@ -56,7 +56,7 @@ export async function POST(req: Request): Promise<Response> {
 
   const provider = pickProvider();
   if (!provider) {
-    return jsonError(500, "Neither AI_GATEWAY_API_KEY nor OPENROUTER_API_KEY is configured");
+    return jsonError(500, "None of TRIGGER_SECRET_KEY, AI_GATEWAY_API_KEY, or OPENROUTER_API_KEY is configured");
   }
 
   let messages: ChatMessage[];
@@ -86,6 +86,15 @@ export async function POST(req: Request): Promise<Response> {
     }
   } catch (err) {
     return jsonError(500, err instanceof Error ? err.message : String(err));
+  }
+
+  if (provider === "triggerdev") {
+    const stream = runViaTriggerDev({
+      messages,
+      model: body.model,
+      prompt: fetchedPrompt,
+    });
+    return sseResponse(stream, "triggerdev");
   }
 
   if (provider === "vercel") {
@@ -216,7 +225,7 @@ export async function POST(req: Request): Promise<Response> {
   return sseResponse(stream, "openrouter");
 }
 
-function sseResponse(stream: ReadableStream<Uint8Array>, provider: "vercel" | "openrouter"): Response {
+function sseResponse(stream: ReadableStream<Uint8Array>, provider: "triggerdev" | "vercel" | "openrouter"): Response {
   return new Response(stream, {
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",

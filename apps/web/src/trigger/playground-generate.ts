@@ -1,0 +1,54 @@
+import { task } from "@trigger.dev/sdk";
+import { gateway, generateText } from "ai";
+
+interface PlaygroundMessage {
+  role: string;
+  content: string;
+}
+
+interface PlaygroundGeneratePayload {
+  messages: PlaygroundMessage[];
+  model: string;
+  promptName: string;
+  promptVersion?: number;
+}
+
+/**
+ * Runs a Playground prompt's rendered messages through the model. Triggered
+ * from apps/web/src/app/api/playground/route.ts when TRIGGER_SECRET_KEY is
+ * set, so the actual generation happens on Trigger.dev's infrastructure
+ * instead of inline in the Next.js request — same AI SDK call as the direct
+ * "vercel" path, just dispatched as a task.
+ */
+export const playgroundGenerateTask = task({
+  id: "playground-generate",
+  maxDuration: 120,
+  run: async (payload: PlaygroundGeneratePayload) => {
+    const modelMessages = payload.messages.map((m) => {
+      const role = m.role === "assistant" || m.role === "system" ? m.role : "user";
+      return { role, content: m.content } as const;
+    });
+
+    const result = await generateText({
+      model: gateway(payload.model),
+      messages: modelMessages,
+      experimental_telemetry: {
+        isEnabled: true,
+        functionId: "playground",
+        metadata: {
+          langfusePrompt: JSON.stringify({ name: payload.promptName, version: payload.promptVersion }),
+          tags: ["playground", "trigger-dev"],
+        },
+      },
+    });
+
+    return {
+      text: result.text,
+      usage: {
+        prompt_tokens: result.usage?.inputTokens,
+        completion_tokens: result.usage?.outputTokens,
+        total_tokens: result.usage?.totalTokens,
+      },
+    };
+  },
+});
