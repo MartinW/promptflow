@@ -1,12 +1,11 @@
 import Link from "next/link";
 import { auth, signOut } from "@/auth";
-import { pickProvider } from "@/lib/aiprovider";
-import { checkLangfuse } from "@/lib/langfuse";
+import { checkBackend } from "@/lib/backend-status";
 
 export async function AppHeader() {
-  const [status, session] = await Promise.all([checkLangfuse(), auth()]);
-  const langfuse = langfuseIndicator(status);
-  const provider = providerIndicator(pickProvider());
+  const [status, session] = await Promise.all([checkBackend(), auth()]);
+  const backend = backendIndicator(status);
+  const provider = providerIndicator();
 
   return (
     <header className="border-b border-border">
@@ -30,8 +29,8 @@ export async function AppHeader() {
           </kbd>
           <div className="flex flex-col items-start gap-1">
             <div className="flex items-center gap-2">
-              <span className={`size-2 rounded-full ${langfuse.dot}`} />
-              <span>{langfuse.label}</span>
+              <span className={`size-2 rounded-full ${backend.dot}`} />
+              <span>{backend.label}</span>
             </div>
             <div className="flex items-center gap-2">
               <span className={`size-2 rounded-full ${provider.dot}`} />
@@ -66,21 +65,26 @@ export async function AppHeader() {
   );
 }
 
-function langfuseIndicator(status: Awaited<ReturnType<typeof checkLangfuse>>) {
+function backendIndicator(status: Awaited<ReturnType<typeof checkBackend>>) {
   if (status.kind === "ok") {
-    return { dot: "bg-emerald-500", label: "Langfuse connected" };
+    return { dot: "bg-emerald-500", label: `${status.label} connected` };
   }
   if (status.kind === "unconfigured") {
-    return { dot: "bg-amber-500", label: "Langfuse not configured" };
+    return { dot: "bg-amber-500", label: "No prompt backend configured" };
   }
-  return { dot: "bg-red-500", label: "Langfuse error" };
+  return { dot: "bg-red-500", label: `${status.label} error` };
 }
 
-function providerIndicator(provider: ReturnType<typeof pickProvider>) {
-  if (provider === "vercel") {
+/**
+ * The model provider actually serving inference. Independent of whether
+ * Trigger.dev is in play — Trigger.dev supplies compute, not inference, so a
+ * task still calls out to AI Gateway or OpenRouter.
+ */
+function providerIndicator() {
+  if (process.env.AI_GATEWAY_API_KEY) {
     return { dot: "bg-emerald-500", label: "Vercel AI Gateway connected" };
   }
-  if (provider === "openrouter") {
+  if (process.env.OPENROUTER_API_KEY) {
     return { dot: "bg-emerald-500", label: "OpenRouter connected" };
   }
   return { dot: "bg-amber-500", label: "No model provider" };

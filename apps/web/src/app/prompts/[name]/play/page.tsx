@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { pickProvider } from "@/lib/aiprovider";
 import { groupModelsByProvider, listModels, type ModelGroup } from "@/lib/openrouter";
-import { getServerClient, isLangfuseConfigured } from "@/lib/server-client";
+import { getServerClient, isBackendConfigured } from "@/lib/server-client";
 import { Playground, type PromptShape } from "./playground";
 
 export const dynamic = "force-dynamic";
@@ -69,7 +69,7 @@ export default async function PlayPage({
   params: Promise<{ name: string }>;
   searchParams: Promise<{ v?: string }>;
 }) {
-  if (!isLangfuseConfigured()) {
+  if (!isBackendConfigured()) {
     notFound();
   }
 

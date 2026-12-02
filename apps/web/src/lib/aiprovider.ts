@@ -1,13 +1,13 @@
 import "server-only";
-import { gateway, type ModelMessage, streamText } from "ai";
-import { runs, tasks } from "@trigger.dev/sdk";
-import { langfuseSpanProcessor } from "@/instrumentation";
 import type { Prompt } from "@promptflow/core";
+import { configure, runs, tasks } from "@trigger.dev/sdk";
+import { gateway, type ModelMessage, streamText } from "ai";
+import { langfuseSpanProcessor } from "@/instrumentation";
 
 export type Provider = "triggerdev" | "vercel" | "openrouter";
 
 export function pickProvider(): Provider | null {
-  if (process.env.TRIGGER_SECRET_KEY) return "triggerdev";
+  if (process.env.TRIGGERDEV_SECRET_KEY) return "triggerdev";
   if (process.env.AI_GATEWAY_API_KEY) return "vercel";
   if (process.env.OPENROUTER_API_KEY) return "openrouter";
   return null;
@@ -55,7 +55,10 @@ export function streamViaVercel(opts: VercelStreamOptions): ReadableStream<Uint8
             metadata: {
               // langfusePrompt (JSON-serialised) is the key the Langfuse OTLP
               // ingestion uses to link this generation to the prompt version.
-              langfusePrompt: JSON.stringify({ name: opts.prompt.name, version: opts.prompt.version }),
+              langfusePrompt: JSON.stringify({
+                name: opts.prompt.name,
+                version: opts.prompt.version,
+              }),
               tags: ["playground", "vercel-gateway"],
             },
           },
@@ -121,6 +124,14 @@ export function runViaTriggerDev(opts: TriggerDevRunOptions): ReadableStream<Uin
 
       let runId: string | undefined;
       try {
+        // The SDK reads TRIGGER_SECRET_KEY from env by hardcoded name;
+        // PromptFlow uses TRIGGERDEV_SECRET_KEY, so pass it explicitly.
+        const secretKey = process.env.TRIGGERDEV_SECRET_KEY;
+        if (!secretKey) {
+          throw new Error("Trigger.dev not configured: set TRIGGERDEV_SECRET_KEY");
+        }
+        configure({ secretKey });
+
         const handle = await tasks.trigger("playground-generate", {
           messages: opts.messages,
           model: opts.model,
@@ -130,7 +141,10 @@ export function runViaTriggerDev(opts: TriggerDevRunOptions): ReadableStream<Uin
         runId = handle.id;
 
         const timeout = new Promise<never>((_, reject) => {
-          setTimeout(() => reject(new Error("Trigger.dev run timed out")), TRIGGER_DEV_RUN_TIMEOUT_MS);
+          setTimeout(
+            () => reject(new Error("Trigger.dev run timed out")),
+            TRIGGER_DEV_RUN_TIMEOUT_MS,
+          );
         });
         const run = await Promise.race([runs.poll(handle.id), timeout]);
 

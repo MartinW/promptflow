@@ -1,4 +1,10 @@
-import { extractVariables, isPlaceholder, type Prompt, type PromptObservation, PromptFlowError } from "@promptflow/core";
+import {
+  extractVariables,
+  isPlaceholder,
+  type Prompt,
+  PromptFlowError,
+  type PromptObservation,
+} from "@promptflow/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DiffViewer } from "@/components/diff-viewer";
@@ -6,9 +12,12 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { getServerClient, isLangfuseConfigured } from "@/lib/server-client";
+import { activeBackend, backendLabel, capabilitiesFor } from "@/lib/backend";
+import { getServerClient } from "@/lib/server-client";
+import { declaredPromptIds, isOrphan } from "@/lib/triggerdev-orphans";
 import { DeleteDialog } from "./delete-dialog";
 import { RenameDialog } from "./rename-dialog";
+import { TriggerDevRemove } from "./triggerdev-remove";
 
 export const dynamic = "force-dynamic";
 
@@ -27,9 +36,11 @@ export default async function PromptDetailPage({
   params: Promise<PageParams>;
   searchParams: Promise<PageSearchParams>;
 }) {
-  if (!isLangfuseConfigured()) {
+  const backend = activeBackend();
+  if (!backend) {
     notFound();
   }
+  const capabilities = capabilitiesFor(backend);
 
   const { name: encodedName } = await params;
   const { v } = await searchParams;
@@ -47,10 +58,12 @@ export default async function PromptDetailPage({
     return <ErrorView name={name} error={err} />;
   }
 
-  const [allVersions, callHistory] = await Promise.all([
+  const [allVersions, callHistory, declared] = await Promise.all([
     loadAllVersions(name).catch(() => null),
     loadCallHistory(name).catch(() => null),
+    declaredPromptIds(),
   ]);
+  const orphaned = isOrphan(name, declared);
   const versions = allVersions?.versions ?? [prompt.version];
   const aggregateLabels = allVersions?.labels ?? prompt.labels;
   const hasProductionLabel = aggregateLabels.includes("production");
@@ -91,11 +104,14 @@ export default async function PromptDetailPage({
             >
               Edit
             </Link>
-            <RenameDialog
-              currentName={name}
-              sourceType={prompt.type}
-              hasProductionLabel={hasProductionLabel}
-            />
+            {/* Rename forks via createPrompt + deletePrompt, so it needs both. */}
+            {capabilities.createPrompt && capabilities.deletePrompt && (
+              <RenameDialog
+                currentName={name}
+                sourceType={prompt.type}
+                hasProductionLabel={hasProductionLabel}
+              />
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3 mt-3">
@@ -118,6 +134,8 @@ export default async function PromptDetailPage({
           <p className="text-sm text-muted-foreground mt-3 italic">"{prompt.commitMessage}"</p>
         ) : null}
       </header>
+
+      {orphaned && <OrphanBanner name={name} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_18rem] gap-8">
         <section>
@@ -198,24 +216,67 @@ export default async function PromptDetailPage({
 
       <CallHistorySection observations={callHistory} />
 
-      <section className="mt-12 pt-6 border-t border-border">
-        <h2 className="text-xs uppercase tracking-wide text-muted-foreground mb-2">Danger zone</h2>
-        <Card className="p-4 flex items-center justify-between gap-4 border-red-500/20">
-          <div>
-            <p className="text-sm font-medium">Delete this prompt</p>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Removes all {versions.length} version{versions.length === 1 ? "" : "s"} from Langfuse.
-              Can't be undone.
-            </p>
-          </div>
-          <DeleteDialog
-            name={name}
-            versionCount={versions.length}
-            hasProductionLabel={hasProductionLabel}
-          />
-        </Card>
-      </section>
+      {capabilities.deletePrompt && (
+        <section className="mt-12 pt-6 border-t border-border">
+          <h2 className="text-xs uppercase tracking-wide text-muted-foreground mb-2">
+            Danger zone
+          </h2>
+          <Card className="p-4 flex items-center justify-between gap-4 border-red-500/20">
+            {backend === "triggerdev" ? (
+              <>
+                <div>
+                  <p className="text-sm font-medium">Remove from code</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Deletes <code className="font-mono">src/trigger/prompts/{name}.ts</code>. The
+                    prompt stays registered and resolvable until you redeploy — Trigger.dev has no
+                    API to deregister it.
+                  </p>
+                </div>
+                <TriggerDevRemove name={name} />
+              </>
+            ) : (
+              <>
+                <div>
+                  <p className="text-sm font-medium">Delete this prompt</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Removes all {versions.length} version{versions.length === 1 ? "" : "s"} from{" "}
+                    {backendLabel(backend)}. Can't be undone.
+                  </p>
+                </div>
+                <DeleteDialog
+                  name={name}
+                  versionCount={versions.length}
+                  hasProductionLabel={hasProductionLabel}
+                />
+              </>
+            )}
+          </Card>
+        </section>
+      )}
     </main>
+  );
+}
+
+/**
+ * Shown when a prompt is registered but no longer declared under src/trigger.
+ * Removing a `prompts.define()` call doesn't deregister the prompt, so it keeps
+ * resolving — running code can still fetch it even though the definition is
+ * gone from the repo. That gap is invisible in the API, hence the banner.
+ */
+function OrphanBanner({ name }: { name: string }) {
+  return (
+    <Card className="px-5 py-4 mb-8 border-amber-500/40 bg-amber-500/5">
+      <p className="text-sm font-medium text-amber-700 dark:text-amber-400">
+        Orphaned — no definition in code
+      </p>
+      <p className="text-xs text-amber-700/80 dark:text-amber-400/80 mt-1">
+        Nothing under <code className="font-mono">src/trigger</code> declares{" "}
+        <code className="font-mono">{name}</code>, but Trigger.dev still has it registered and it
+        still resolves — so running code can keep fetching it. Trigger.dev has no API to deregister
+        a prompt: run <code className="font-mono">trigger.dev deploy</code> to drop it, or remove it
+        in the Trigger.dev dashboard.
+      </p>
+    </Card>
   );
 }
 

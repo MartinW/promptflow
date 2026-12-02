@@ -1,0 +1,166 @@
+import "server-only";
+import {
+  type CreatePromptInput,
+  type ListPromptsFilter,
+  matchesFilter,
+  type Prompt,
+  type PromptFlowClient,
+  PromptFlowError,
+  type PromptMeta,
+  type PromptObservation,
+  type TextPrompt,
+} from "@promptflow/core";
+import { configure, prompts } from "@trigger.dev/sdk";
+
+/**
+ * PromptFlowClient backed by Trigger.dev's prompt management API.
+ *
+ * Supports browse, read, override-edit and promote. Create and delete throw —
+ * Trigger.dev prompts originate from `prompts.define()` in code and are
+ * versioned on deploy, and its API exposes no endpoint for either. See
+ * `backend.ts` for the capability flags the UI uses to disable those controls.
+ *
+ * Two API shapes matter here:
+ *   - `prompts.versions(slug)` returns raw `textContent` with `{{vars}}`
+ *     intact — this is what read/edit paths need.
+ *   - `prompts.resolve(slug, vars)` COMPILES the template and strips any
+ *     variable it wasn't given, so it is only safe for execution.
+ */
+
+interface TriggerDevVersion {
+  version: number;
+  labels: string[];
+  source: string;
+  model: string | null;
+  textContent: string;
+  commitMessage: string | null;
+  createdAt: string;
+}
+
+function readonlyError(action: string): PromptFlowError {
+  return new PromptFlowError(
+    "validation",
+    `Trigger.dev prompts cannot be ${action} through the API — they are defined in code with prompts.define() and versioned on deploy.`,
+  );
+}
+
+function toPrompt(slug: string, v: TriggerDevVersion): TextPrompt {
+  return {
+    type: "text",
+    name: slug,
+    version: v.version,
+    prompt: v.textContent,
+    // Surface the version's default model the same way Langfuse exposes config.
+    config: v.model ? { model: v.model } : {},
+    labels: v.labels ?? [],
+    tags: [],
+    commitMessage: v.commitMessage,
+  };
+}
+
+async function listVersions(slug: string): Promise<TriggerDevVersion[]> {
+  const res = await prompts.versions(slug);
+  return (res.data ?? []) as unknown as TriggerDevVersion[];
+}
+
+export interface TriggerDevClientConfig {
+  secretKey: string;
+  /** Optional project ref, shown in the UI when present. */
+  projectRef?: string;
+}
+
+export function createTriggerDevClient(config: TriggerDevClientConfig): PromptFlowClient {
+  // The SDK reads TRIGGER_SECRET_KEY from env by hardcoded name; PromptFlow
+  // uses TRIGGERDEV_SECRET_KEY, so pass the key explicitly.
+  configure({ secretKey: config.secretKey });
+
+  async function listAll(): Promise<PromptMeta[]> {
+    const res = await prompts.list();
+    return (res.data ?? []).map((p) => ({
+      name: p.slug,
+      // list() reports only the current version; full history needs
+      // versions(slug) per prompt, which the detail page fetches.
+      versions: p.currentVersion ? [p.currentVersion] : [],
+      labels: p.currentVersion ? ["latest"] : [],
+      tags: p.tags ?? [],
+      lastUpdatedAt: p.updatedAt,
+      lastConfig: p.defaultModel ? { model: p.defaultModel } : {},
+    }));
+  }
+
+  return {
+    async listPrompts(filter?: ListPromptsFilter): Promise<PromptMeta[]> {
+      let all = await listAll();
+      if (filter?.name) {
+        const needle = filter.name.toLowerCase();
+        all = all.filter((p) => p.name.toLowerCase().includes(needle));
+      }
+      if (filter?.tag) {
+        all = all.filter((p) => p.tags.includes(filter.tag as string));
+      }
+      if (filter?.label) {
+        all = all.filter((p) => p.labels.includes(filter.label as string));
+      }
+      return all;
+    },
+
+    async getPrompt(name: string, opts?: { version?: number; label?: string }): Promise<Prompt> {
+      const versions = await listVersions(name);
+      if (versions.length === 0) {
+        throw new PromptFlowError("not_found", `Prompt "${name}" has no versions`);
+      }
+      let match: TriggerDevVersion | undefined;
+      if (opts?.version !== undefined) {
+        match = versions.find((v) => v.version === opts.version);
+      } else if (opts?.label) {
+        match = versions.find((v) => v.labels?.includes(opts.label as string));
+      } else {
+        match =
+          versions.find((v) => v.labels?.includes("current")) ??
+          versions.find((v) => v.labels?.includes("latest")) ??
+          versions.reduce((a, b) => (b.version > a.version ? b : a));
+      }
+      if (!match) {
+        const which =
+          opts?.version !== undefined ? `version ${opts.version}` : `label "${opts?.label}"`;
+        throw new PromptFlowError("not_found", `Prompt "${name}" has no ${which}`);
+      }
+      return toPrompt(name, match);
+    },
+
+    async getPromptByTag(tag: string): Promise<Prompt | null> {
+      // Trigger.dev exposes a tags field but code-defined prompts carry none,
+      // and there is no API to set them. Kept functional in case that changes.
+      const all = await listAll();
+      const hit = all.find((p) => p.tags.includes(tag));
+      if (!hit) return null;
+      return this.getPrompt(hit.name);
+    },
+
+    async listByFilter(filter: string): Promise<PromptMeta[]> {
+      const all = await listAll();
+      return all.filter((p) => matchesFilter(p.tags, filter));
+    },
+
+    async getProjectName(): Promise<string | null> {
+      return config.projectRef ?? null;
+    },
+
+    async createPrompt(_input: CreatePromptInput): Promise<Prompt> {
+      throw readonlyError("created");
+    },
+
+    async deletePrompt(_name: string, _opts?: { version?: number; label?: string }): Promise<void> {
+      throw readonlyError("deleted");
+    },
+
+    async getPromptObservations(
+      _name: string,
+      _opts?: { limit?: number },
+    ): Promise<PromptObservation[]> {
+      // Trigger.dev records generations against its own runs, not against the
+      // prompt. Nothing equivalent to Langfuse's linked-generations list.
+      return [];
+    },
+  };
+}

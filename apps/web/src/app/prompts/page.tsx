@@ -4,7 +4,16 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { getServerClient, isLangfuseConfigured } from "@/lib/server-client";
+import {
+  activeBackend,
+  type Backend,
+  backendLabel,
+  capabilitiesFor,
+  TRIGGERDEV_CREATE_DEV_ONLY_REASON,
+  TRIGGERDEV_READONLY_REASON,
+} from "@/lib/backend";
+import { getServerClient } from "@/lib/server-client";
+import { declaredPromptIds, isOrphan } from "@/lib/triggerdev-orphans";
 
 export const dynamic = "force-dynamic";
 
@@ -18,13 +27,17 @@ export default async function PromptsPage({
 }: {
   searchParams: Promise<SearchParams>;
 }) {
-  if (!isLangfuseConfigured()) {
+  const backend = activeBackend();
+  if (!backend) {
     return <NotConfigured />;
   }
+  const capabilities = capabilitiesFor(backend);
 
   const params = await searchParams;
   const query = params.q?.trim().toLowerCase();
   const tag = params.tag?.trim();
+
+  const declared = await declaredPromptIds();
 
   let prompts: PromptMeta[];
   let projectName: string | null = null;
@@ -54,12 +67,27 @@ export default async function PromptsPage({
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Prompts</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {projectName ?? "Langfuse"} ({prompts.length} {prompts.length === 1 ? "prompt" : "prompts"})
+            {projectName ?? backendLabel(backend)} ({prompts.length}{" "}
+            {prompts.length === 1 ? "prompt" : "prompts"})
           </p>
         </div>
-        <Link href="/prompts/new" className={buttonVariants()}>
-          + New prompt
-        </Link>
+        {capabilities.createPrompt ? (
+          <Link href="/prompts/new" className={buttonVariants()}>
+            + New prompt
+          </Link>
+        ) : (
+          <span
+            title={
+              backend === "triggerdev"
+                ? TRIGGERDEV_CREATE_DEV_ONLY_REASON
+                : TRIGGERDEV_READONLY_REASON
+            }
+            className={`${buttonVariants()} pointer-events-none opacity-50`}
+            aria-disabled="true"
+          >
+            + New prompt
+          </span>
+        )}
       </header>
 
       <form className="flex flex-wrap items-center gap-3 mb-6">
@@ -99,7 +127,11 @@ export default async function PromptsPage({
       {error ? <ErrorBanner message={error} /> : null}
 
       {filtered.length === 0 ? (
-        <EmptyState hasFilter={Boolean(query || tag)} />
+        <EmptyState
+          hasFilter={Boolean(query || tag)}
+          backend={backend}
+          canCreate={capabilities.createPrompt}
+        />
       ) : (
         <ul className="space-y-2">
           {filtered.map((prompt) => (
@@ -116,6 +148,14 @@ export default async function PromptsPage({
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-1 justify-end">
+                      {isOrphan(prompt.name, declared) && (
+                        <Badge
+                          variant="outline"
+                          className="text-xs border-amber-500/40 text-amber-700 dark:text-amber-400"
+                        >
+                          orphaned
+                        </Badge>
+                      )}
                       {prompt.tags.slice(0, 6).map((t) => (
                         <Badge key={t} variant="secondary" className="text-xs">
                           {t}
@@ -137,26 +177,38 @@ function NotConfigured() {
   return (
     <main className="mx-auto max-w-2xl px-6 py-20">
       <Card className="p-8 space-y-4">
-        <h1 className="text-xl font-semibold">Langfuse not configured</h1>
+        <h1 className="text-xl font-semibold">No prompt backend configured</h1>
         <p className="text-sm text-muted-foreground">
-          Set the following environment variables in <code className="font-mono">.env.local</code>{" "}
-          and restart the server:
+          Set one of these in <code className="font-mono">.env</code> and restart the server.
         </p>
-        <pre className="text-xs font-mono bg-muted rounded-md p-4 leading-6">
-          LANGFUSE_PUBLIC_KEY=pk-lf-...{"\n"}LANGFUSE_SECRET_KEY=sk-lf-...{"\n"}
-          LANGFUSE_HOST=https://cloud.langfuse.com
-        </pre>
+
+        <div className="space-y-2">
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">
+            Langfuse — full prompt management
+          </p>
+          <pre className="text-xs font-mono bg-muted rounded-md p-4 leading-6">
+            LANGFUSE_PUBLIC_KEY=pk-lf-...{"\n"}LANGFUSE_SECRET_KEY=sk-lf-...{"\n"}
+            LANGFUSE_BASE_URL=https://cloud.langfuse.com
+          </pre>
+        </div>
+
+        <div className="space-y-2">
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">
+            Trigger.dev — prompts defined in code
+          </p>
+          <pre className="text-xs font-mono bg-muted rounded-md p-4 leading-6">
+            TRIGGERDEV_SECRET_KEY=tr_dev_...
+          </pre>
+          <p className="text-xs text-muted-foreground">
+            Browse, run and edit-by-override work; creating and deleting prompts don't (its API has
+            no such endpoint).
+          </p>
+        </div>
+
         <p className="text-xs text-muted-foreground">
-          Don't have a Langfuse project?{" "}
-          <a
-            href="https://cloud.langfuse.com"
-            className="underline"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Create one for free
-          </a>
-          .
+          The Playground also needs a model provider —{" "}
+          <code className="font-mono">AI_GATEWAY_API_KEY</code> or{" "}
+          <code className="font-mono">OPENROUTER_API_KEY</code>.
         </p>
       </Card>
     </main>
@@ -174,7 +226,15 @@ function ErrorBanner({ message }: { message: string }) {
   );
 }
 
-function EmptyState({ hasFilter }: { hasFilter: boolean }) {
+function EmptyState({
+  hasFilter,
+  backend,
+  canCreate,
+}: {
+  hasFilter: boolean;
+  backend: Backend;
+  canCreate: boolean;
+}) {
   if (hasFilter) {
     return (
       <Card className="p-10 text-center text-sm text-muted-foreground">
@@ -186,11 +246,18 @@ function EmptyState({ hasFilter }: { hasFilter: boolean }) {
     <Card className="p-10 text-center space-y-3">
       <h2 className="font-medium">No prompts yet</h2>
       <p className="text-sm text-muted-foreground max-w-md mx-auto">
-        Your Langfuse project is connected but empty.
+        Your {backendLabel(backend)} project is connected but empty.
       </p>
-      <Link href="/prompts/new" className={`${buttonVariants()} mt-4`}>
-        Create your first prompt
-      </Link>
+      {canCreate ? (
+        <Link href="/prompts/new" className={`${buttonVariants()} mt-4`}>
+          Create your first prompt
+        </Link>
+      ) : (
+        <p className="text-xs text-muted-foreground max-w-md mx-auto">
+          Define one in code with <code className="font-mono">prompts.define()</code> under{" "}
+          <code className="font-mono">src/trigger/</code>, then deploy to register it.
+        </p>
+      )}
     </Card>
   );
 }

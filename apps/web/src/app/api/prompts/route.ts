@@ -1,9 +1,9 @@
-import { getServerClient, isLangfuseConfigured } from "@/lib/server-client";
+import { getServerClient, isBackendConfigured } from "@/lib/server-client";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(): Promise<Response> {
-  if (!isLangfuseConfigured()) {
+  if (!isBackendConfigured()) {
     return Response.json({ data: [] });
   }
   try {

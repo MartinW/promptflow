@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { parsePromptToShape } from "@/lib/prompt-shape";
-import { getServerClient, isLangfuseConfigured } from "@/lib/server-client";
+import { getServerClient, isBackendConfigured } from "@/lib/server-client";
 import { EditPromptForm } from "./form";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +15,7 @@ export default async function EditPromptPage({
   params: Promise<{ name: string }>;
   searchParams: Promise<{ from?: string }>;
 }) {
-  if (!isLangfuseConfigured()) {
+  if (!isBackendConfigured()) {
     notFound();
   }
 
