@@ -113,6 +113,37 @@ Practical consequences:
   `src/trigger` — see `src/lib/triggerdev-orphans.ts`.
 - Don't design features that assume deletion works.
 
+### `resolve()` alone is invisible in the dashboard
+
+Resolving a prompt is just templating — it is not a generation, and it produces
+no dashboard activity. Calling `prompts.resolve()` from a standalone script
+registers nothing you can see, which reads as "the prompt exists but my test
+run vanished".
+
+Activity only appears when a model call happens **inside a task** and is
+instrumented, i.e. `generateText`/`streamText` with the telemetry options from
+`resolved.toAISDKTelemetry()`. The prompt↔generation link comes from that
+telemetry, not from `resolve()`.
+
+### `toAISDKTelemetry()` returns the whole options wrapper
+
+It returns `{ experimental_telemetry: {...} }`, not the inner settings. So it
+must be **spread** into the AI SDK call:
+
+```ts
+// right
+const result = await generateText({ model, prompt: resolved.text, ...resolved.toAISDKTelemetry() });
+
+// wrong — double-wraps, and TypeScript rejects it
+const result = await generateText({ model, prompt: resolved.text,
+  experimental_telemetry: resolved.toAISDKTelemetry() });
+```
+
+The wrong form fails with `Type '{ experimental_telemetry: ... }' has no
+properties in common with type 'TelemetrySettings'`. Worth running `tsc` after
+wiring telemetry — this one is easy to get backwards and the error message
+doesn't point at the cause.
+
 ### Subdirectories under `src/trigger` are scanned
 
 `dirs: ["./src/trigger"]` in `trigger.config.ts` is recursive, so generated
@@ -200,3 +231,20 @@ SSE wire format is unchanged, so the Playground UI needs no changes.
 - Don't read prompts with `resolve()` — use `versions()`.
 - Don't assume a prompt can be deleted. It can't.
 - Commit generated prompt files.
+- Spread `...resolved.toAISDKTelemetry()`; don't assign it to
+  `experimental_telemetry`.
+- Don't expect `resolve()` on its own to show up anywhere.
+- `tasks.triggerAndWait()` throws outside a task — from a route handler use
+  `tasks.trigger()` then `runs.poll()`.
+- `trigger.dev runs get <id>` defaults to prod; pass `-e dev` or it reports
+  "Not found" for a dev run.
+
+## Maintaining this document
+
+This is the running record for the Trigger.dev integration. When you learn
+something about the platform that isn't derivable from reading our code, add it
+here with the evidence — the command or code that showed it, and the output.
+Keep the "Verified" / "Unverified" split honest; several entries here exist
+precisely because the official docs say otherwise, so an unmarked guess is
+worse than no entry. If you confirm or refute something in Unverified, move it
+and say how you tested.
