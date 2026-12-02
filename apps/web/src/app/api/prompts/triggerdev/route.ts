@@ -131,9 +131,12 @@ export async function POST(req: Request): Promise<Response> {
  *    generates. A hand-authored definition can share a file with tasks (e.g.
  *    `src/trigger/greet.ts` holds both `greeting-test` and the `greet` task),
  *    so deleting by search would destroy unrelated code. Those are refused.
- *  - It does not deregister the prompt. Measured against a dev environment:
- *    after the file is gone and the worker rebuilds, the prompt is still
- *    listed and still resolves. Removal only takes effect on a full redeploy.
+ *  - It does not deregister the prompt, and nothing else does either.
+ *    Measured against a dev environment: after the file is gone and the worker
+ *    rebuilds, the prompt is still listed and still resolves. There is no
+ *    deregister endpoint, and the Trigger.dev dashboard has no delete. The
+ *    docs point at redeploying, which is unverified here. Treat a registered
+ *    prompt as permanent for that environment.
  */
 export async function DELETE(req: Request): Promise<Response> {
   if (activeBackend() !== "triggerdev") {
@@ -181,7 +184,7 @@ export async function DELETE(req: Request): Promise<Response> {
     path: relativePath,
     deregistered: false,
     warning:
-      "Definition removed from your code. The prompt stays registered and resolvable in this environment until you redeploy — Trigger.dev has no API to deregister it.",
+      "Definition removed from your code, but the prompt stays registered and resolvable in this environment. Trigger.dev has no deregister endpoint and its dashboard has no delete, so the name stays taken.",
   });
 }
 

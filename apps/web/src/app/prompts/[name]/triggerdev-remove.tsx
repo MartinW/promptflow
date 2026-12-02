@@ -18,8 +18,10 @@ interface RemoveResponse {
  *
  * Deletes the generated `src/trigger/prompts/<name>.ts`, which is the removal
  * path Trigger.dev documents ("delete its prompts.define() call and
- * redeploy"). It does not deregister the prompt — that only happens on a full
- * redeploy — so this is labelled "Remove from code", not "Delete".
+ * redeploy"). It does not deregister the prompt, and no known action does —
+ * there is no API endpoint and the dashboard has no delete. Hence the label
+ * "Remove from code" rather than "Delete": the code changes, the registry
+ * doesn't.
  */
 export function TriggerDevRemove({ name }: { name: string }) {
   const router = useRouter();

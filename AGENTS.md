@@ -84,6 +84,20 @@ promptflow/
 
 ## Key Concepts
 
+### Prompt Backends
+The web app's prompt storage is env-selected: **Trigger.dev** when
+`TRIGGERDEV_SECRET_KEY` is set, otherwise **Langfuse**. A per-backend
+capability table (`apps/web/src/lib/backend.ts`) drives which controls the UI
+offers, because the two are not equivalent — Trigger.dev prompts are code
+artifacts declared with `prompts.define()`, so they cannot be created or
+deleted through its API.
+
+Read **[docs/trigger-dev.md](docs/trigger-dev.md)** before touching that
+integration. It records platform behaviours verified by experiment, several of
+which contradict Trigger.dev's own docs — notably that a registered prompt
+cannot be removed by any means, and that `resolve()` silently strips template
+variables so it must never be used to read a prompt for editing.
+
 ### Tag Conventions
 PromptFlow layers **namespace conventions** on Langfuse's plain-string tags:
 

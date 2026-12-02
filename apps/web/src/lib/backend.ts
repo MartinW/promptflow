@@ -42,8 +42,9 @@ const CAPABILITIES: Record<Backend, BackendCapabilities> = {
   triggerdev: {
     createPrompt: process.env.NODE_ENV === "development",
     // Likewise codegen: removal means deleting the generated source file. Note
-    // this does NOT deregister the prompt — it stays resolvable until a full
-    // redeploy (measured), so the UI must not promise deletion.
+    // this does NOT deregister the prompt — it stays listed and resolvable,
+    // with no endpoint and no dashboard delete to clear it (measured), so the
+    // UI must not promise deletion.
     deletePrompt: process.env.NODE_ENV === "development",
     observations: false,
     tags: false,

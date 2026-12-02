@@ -228,8 +228,8 @@ export default async function PromptDetailPage({
                   <p className="text-sm font-medium">Remove from code</p>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     Deletes <code className="font-mono">src/trigger/prompts/{name}.ts</code>. The
-                    prompt stays registered and resolvable until you redeploy — Trigger.dev has no
-                    API to deregister it.
+                    prompt itself stays registered and resolvable — Trigger.dev has no deregister
+                    endpoint and its dashboard has no delete, so the name stays taken.
                   </p>
                 </div>
                 <TriggerDevRemove name={name} />
@@ -259,9 +259,15 @@ export default async function PromptDetailPage({
 
 /**
  * Shown when a prompt is registered but no longer declared under src/trigger.
+ *
  * Removing a `prompts.define()` call doesn't deregister the prompt, so it keeps
  * resolving — running code can still fetch it even though the definition is
  * gone from the repo. That gap is invisible in the API, hence the banner.
+ *
+ * There is no known way to remove it: no API endpoint, no effect from the dev
+ * worker rebuilding, and the Trigger.dev dashboard offers no delete either.
+ * Treat registration as permanent for that environment, and don't send people
+ * off to the dashboard for a fix that isn't there.
  */
 function OrphanBanner({ name }: { name: string }) {
   return (
@@ -272,9 +278,9 @@ function OrphanBanner({ name }: { name: string }) {
       <p className="text-xs text-amber-700/80 dark:text-amber-400/80 mt-1">
         Nothing under <code className="font-mono">src/trigger</code> declares{" "}
         <code className="font-mono">{name}</code>, but Trigger.dev still has it registered and it
-        still resolves — so running code can keep fetching it. Trigger.dev has no API to deregister
-        a prompt: run <code className="font-mono">trigger.dev deploy</code> to drop it, or remove it
-        in the Trigger.dev dashboard.
+        still resolves — so running code can keep fetching it. There's no way to remove it:
+        Trigger.dev has no deregister endpoint and its dashboard has no delete. It will stay in this
+        environment, so treat the name as taken and don't rely on it disappearing.
       </p>
     </Card>
   );
