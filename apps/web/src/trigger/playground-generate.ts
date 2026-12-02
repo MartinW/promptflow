@@ -1,4 +1,4 @@
-import { task } from "@trigger.dev/sdk";
+import { metadata, task } from "@trigger.dev/sdk";
 import { gateway, generateText } from "ai";
 
 interface PlaygroundMessage {
@@ -36,19 +36,35 @@ export const playgroundGenerateTask = task({
         isEnabled: true,
         functionId: "playground",
         metadata: {
-          langfusePrompt: JSON.stringify({ name: payload.promptName, version: payload.promptVersion }),
+          langfusePrompt: JSON.stringify({
+            name: payload.promptName,
+            version: payload.promptVersion,
+          }),
           tags: ["playground", "trigger-dev"],
         },
       },
     });
 
-    return {
-      text: result.text,
-      usage: {
-        prompt_tokens: result.usage?.inputTokens,
-        completion_tokens: result.usage?.outputTokens,
-        total_tokens: result.usage?.totalTokens,
-      },
+    const usage = {
+      prompt_tokens: result.usage?.inputTokens,
+      completion_tokens: result.usage?.outputTokens,
+      total_tokens: result.usage?.totalTokens,
     };
+
+    // Token counts live in the run's output, which runs.list() does not
+    // return — only metadata comes back. Mirroring them here is what lets the
+    // prompt's call history be built from a single list call instead of an
+    // N+1 retrieve per run. See getPromptObservations in triggerdev-client.ts.
+    //
+    // Metadata must be JSON-serializable, and `undefined` is rejected, so
+    // these are coerced to null. The returned `usage` keeps its original shape
+    // because the Playground's SSE client reads it directly.
+    metadata.set("usage", {
+      prompt_tokens: usage.prompt_tokens ?? null,
+      completion_tokens: usage.completion_tokens ?? null,
+      total_tokens: usage.total_tokens ?? null,
+    });
+
+    return { text: result.text, usage };
   },
 });

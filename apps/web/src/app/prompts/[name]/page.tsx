@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { activeBackend, backendLabel, capabilitiesFor } from "@/lib/backend";
+import { activeBackend, type Backend, backendLabel, capabilitiesFor } from "@/lib/backend";
 import { getServerClient } from "@/lib/server-client";
 import { declaredPromptIds, isOrphan } from "@/lib/triggerdev-orphans";
 import { DeleteDialog } from "./delete-dialog";
@@ -214,7 +214,7 @@ export default async function PromptDetailPage({
         </aside>
       </div>
 
-      <CallHistorySection observations={callHistory} />
+      <CallHistorySection observations={callHistory} backend={backend} />
 
       {capabilities.deletePrompt && (
         <section className="mt-12 pt-6 border-t border-border">
@@ -335,7 +335,13 @@ function ErrorView({ name, error }: { name: string; error: unknown }) {
   );
 }
 
-function CallHistorySection({ observations }: { observations: PromptObservation[] | null }) {
+function CallHistorySection({
+  observations,
+  backend,
+}: {
+  observations: PromptObservation[] | null;
+  backend: Backend;
+}) {
   if (!observations) return null;
 
   return (
@@ -343,8 +349,18 @@ function CallHistorySection({ observations }: { observations: PromptObservation[
       <h2 className="text-xs uppercase tracking-wide text-muted-foreground mb-3">Call history</h2>
       {observations.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          No generations linked to this prompt yet. Instrument your app with the Langfuse SDK and
-          pass the prompt name to start seeing calls here.
+          {backend === "triggerdev" ? (
+            <>
+              No runs for this prompt yet. History is built from Trigger.dev runs tagged by the
+              Playground, so it covers runs PromptFlow dispatched — model calls made elsewhere in
+              your code won't appear unless they tag their run the same way.
+            </>
+          ) : (
+            <>
+              No generations linked to this prompt yet. Instrument your app with the Langfuse SDK
+              and pass the prompt name to start seeing calls here.
+            </>
+          )}
         </p>
       ) : (
         <Card className="overflow-hidden">

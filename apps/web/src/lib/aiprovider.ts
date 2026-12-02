@@ -3,6 +3,7 @@ import type { Prompt } from "@promptflow/core";
 import { configure, runs, tasks } from "@trigger.dev/sdk";
 import { gateway, type ModelMessage, streamText } from "ai";
 import { langfuseSpanProcessor } from "@/instrumentation";
+import { promptRunTag } from "@/lib/triggerdev-runs";
 
 export type Provider = "triggerdev" | "vercel" | "openrouter";
 
@@ -132,12 +133,27 @@ export function runViaTriggerDev(opts: TriggerDevRunOptions): ReadableStream<Uin
         }
         configure({ secretKey });
 
-        const handle = await tasks.trigger("playground-generate", {
-          messages: opts.messages,
-          model: opts.model,
-          promptName: opts.prompt.name,
-          promptVersion: opts.prompt.version,
-        });
+        const handle = await tasks.trigger(
+          "playground-generate",
+          {
+            messages: opts.messages,
+            model: opts.model,
+            promptName: opts.prompt.name,
+            promptVersion: opts.prompt.version,
+          },
+          {
+            // The prompt tag is how a prompt's call history is found later:
+            // runs.list({ tag }) is the only way to get runs for one prompt.
+            tags: ["playground", promptRunTag(opts.prompt.name)],
+            // runs.list() returns metadata but not payload, so anything the
+            // call history needs has to be duplicated here.
+            metadata: {
+              promptName: opts.prompt.name,
+              promptVersion: opts.prompt.version,
+              model: opts.model,
+            },
+          },
+        );
         runId = handle.id;
 
         const timeout = new Promise<never>((_, reject) => {

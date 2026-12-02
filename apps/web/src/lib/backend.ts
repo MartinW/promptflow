@@ -46,7 +46,10 @@ const CAPABILITIES: Record<Backend, BackendCapabilities> = {
     // with no endpoint and no dashboard delete to clear it (measured), so the
     // UI must not promise deletion.
     deletePrompt: process.env.NODE_ENV === "development",
-    observations: false,
+    // Call history is reconstructed from Trigger.dev runs tagged by the
+    // Playground, so it only covers runs PromptFlow dispatched — not model
+    // calls made elsewhere in your code.
+    observations: true,
     tags: false,
     chatPrompts: false,
   },

@@ -36,7 +36,7 @@ part code generator.
 | Delete a prompt | **none at all** | no API, no dashboard delete |
 | Tags | no | field exists, always empty, unsettable |
 | Chat/multi-message prompts | no | content is a single text template |
-| Linked generations per prompt | no | runs are tracked, not prompt↔generation links |
+| Call history for a prompt | partial | no native index; rebuilt from tagged runs |
 
 The full SDK surface is `resolve`, `list`, `versions`, `promote`,
 `createOverride`, `updateOverride`, `removeOverride`, `reactivateOverride`
@@ -144,6 +144,58 @@ properties in common with type 'TelemetrySettings'`. Worth running `tsc` after
 wiring telemetry — this one is easy to get backwards and the error message
 doesn't point at the cause.
 
+### Call history has to be reconstructed from runs
+
+Trigger.dev keeps no prompt↔generation index, so there is nothing equivalent to
+Langfuse's linked generations. Runs are the only record that a prompt was used,
+and the only way to get the runs for one prompt is a tag filter:
+`runs.list({ tag: "prompt:<slug>" })`.
+
+That forces a design constraint. `runs.list()` returns `metadata`, `tags`,
+`costInCents` and `durationMs`, but **not `payload` or `output`** — so the
+model name, prompt version and token counts are not in the list response.
+Rather than a `runs.retrieve()` per row, PromptFlow mirrors them into run
+metadata:
+
+- at trigger time (`runViaTriggerDev`): `promptName`, `promptVersion`, `model`
+- during execution (`playground-generate`): `metadata.set("usage", …)`
+
+One `list()` call then populates the whole table. Verified:
+
+```json
+{ "id": "run_06h3fsv4128kls153urjp63ka2", "status": "COMPLETED",
+  "tags": ["playground", "prompt:greeting-test"],
+  "durationMs": 1661, "costInCents": 0,
+  "metadata": { "promptName": "greeting-test", "promptVersion": 1,
+                "model": "openai/gpt-4o-mini",
+                "usage": { "prompt_tokens": 18, "completion_tokens": 10,
+                           "total_tokens": 28 } } }
+```
+
+Two honest limits on this view:
+
+- **It only covers runs PromptFlow dispatched.** A model call made elsewhere in
+  your own code won't appear unless it tags its run the same way. The tag
+  helper is exported (`promptRunTag` in `src/lib/triggerdev-runs.ts`) so your
+  own tasks can opt in.
+- **The cost column is Trigger.dev compute, not inference spend.** The task
+  pays the model provider separately and Trigger.dev never sees that bill, so
+  a row can read `$0.00` while the generation did cost money.
+
+### Run metadata rejects `undefined`
+
+`metadata.set()` takes `DeserializedJson`, so `undefined` values fail
+typechecking (`Type 'undefined' is not assignable to type 'DeserializedJson'`).
+Coerce to `null`. Note the AI SDK returns `usage` fields as possibly
+`undefined`, so a usage object passed straight through will not compile.
+
+### `npx trigger.dev@latest` can drift from the pinned SDK
+
+When Trigger.dev publishes a new CLI (4.9.1 appeared mid-session while the
+project pinned SDK 4.9.0), `@latest` refuses to start and asks you to bump the
+packages. Run the matching CLI instead — `npx trigger.dev@4.9.0 dev` — rather
+than bumping the dependency just to get the worker running.
+
 ### Subdirectories under `src/trigger` are scanned
 
 `dirs: ["./src/trigger"]` in `trigger.config.ts` is recursive, so generated
@@ -182,6 +234,7 @@ table drives which controls the UI offers.
 | `src/lib/triggerdev-client.ts` | `PromptFlowClient` over the Trigger.dev API |
 | `src/lib/triggerdev-codegen.ts` | generates `prompts.define()` source (pure) |
 | `src/lib/triggerdev-orphans.ts` | registry vs. source-tree comparison |
+| `src/lib/triggerdev-runs.ts` | run tag convention + run→call-history mapping |
 | `src/app/api/prompts/triggerdev/route.ts` | POST creates, DELETE removes (codegen) |
 | `src/trigger/playground-generate.ts` | the task the Playground dispatches to |
 
@@ -238,6 +291,11 @@ SSE wire format is unchanged, so the Playground UI needs no changes.
   `tasks.trigger()` then `runs.poll()`.
 - `trigger.dev runs get <id>` defaults to prod; pass `-e dev` or it reports
   "Not found" for a dev run.
+- Run metadata can't hold `undefined`; coerce to `null`.
+- Pin the CLI to the installed SDK version rather than bumping deps when
+  `@latest` complains.
+- Anything the call history needs must be in run metadata — `runs.list()`
+  returns no payload or output.
 
 ## Maintaining this document
 

@@ -10,7 +10,12 @@ import {
   type PromptObservation,
   type TextPrompt,
 } from "@promptflow/core";
-import { configure, prompts } from "@trigger.dev/sdk";
+import { configure, prompts, runs } from "@trigger.dev/sdk";
+import {
+  promptRunTag,
+  runsToObservations,
+  type TriggerDevRunListItem,
+} from "@/lib/triggerdev-runs";
 
 /**
  * PromptFlowClient backed by Trigger.dev's prompt management API.
@@ -155,12 +160,23 @@ export function createTriggerDevClient(config: TriggerDevClientConfig): PromptFl
     },
 
     async getPromptObservations(
-      _name: string,
-      _opts?: { limit?: number },
+      name: string,
+      opts?: { limit?: number },
     ): Promise<PromptObservation[]> {
-      // Trigger.dev records generations against its own runs, not against the
-      // prompt. Nothing equivalent to Langfuse's linked-generations list.
-      return [];
+      // Trigger.dev has no prompt↔generation index, so the call history is
+      // reconstructed from runs tagged with this prompt by the Playground.
+      // Only runs PromptFlow dispatched carry the tag — a model call made
+      // elsewhere in your own code won't appear here unless it tags its run
+      // the same way.
+      //
+      // Note the cost column reflects Trigger.dev *compute*, not inference
+      // spend: the task pays a model provider separately and Trigger.dev never
+      // sees that bill.
+      const res = await runs.list({
+        tag: promptRunTag(name),
+        limit: opts?.limit ?? 20,
+      });
+      return runsToObservations(res.data as unknown as TriggerDevRunListItem[]);
     },
   };
 }
