@@ -319,12 +319,14 @@ this way and not committed disappears on the next clean checkout.
 
 ### Delete only touches generated files
 
-A hand-authored definition can share a file with tasks — `src/trigger/greet.ts`
-holds both the `greeting-test` prompt and the `greet` task. Deleting by search
-would destroy unrelated code, so `DELETE` only removes
+A hand-authored definition can share a file with tasks — nothing stops a single
+module holding both a `prompts.define()` and a `task()`, and an earlier spike in
+this repo did exactly that (`greeting-test` alongside a `greet` task). Deleting
+by search would destroy unrelated code, so `DELETE` only removes
 `src/trigger/prompts/<slug>.ts` and returns 409 `not-generated` for anything
 else. Orphan detection scans for `id:` declarations rather than file paths for
-the same reason: `greeting-test` has no generated file but is very much alive.
+the same reason: a hand-authored prompt has no generated file but is very much
+alive.
 
 ### Playground execution
 
