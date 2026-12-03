@@ -109,11 +109,19 @@ export interface PromptObservation {
   startTime: string;
   endTime: string | null;
   /**
-   * Duration in **seconds** (Langfuse's unit). Consumers displaying
-   * milliseconds must multiply by 1000; backends reporting milliseconds must
-   * divide before populating this.
+   * Duration of the model call, in **seconds** (Langfuse's unit). Consumers
+   * displaying milliseconds must multiply by 1000; backends reporting
+   * milliseconds must divide before populating this.
    */
   latency: number | null;
+  /**
+   * Duration in **seconds** of the surrounding execution, where the backend
+   * runs generations inside an outer unit of work — e.g. a Trigger.dev task,
+   * which also pays for worker start and bookkeeping around the model call.
+   * Always at least `latency` when present. Omitted by backends where the
+   * generation is the whole story (Langfuse).
+   */
+  taskLatency?: number | null;
   model: string | null;
   promptVersion: number | null;
   inputTokens: number | null;

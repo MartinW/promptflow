@@ -222,10 +222,18 @@ providerMetadata.gateway.routing.modelAttempts[0].providerAttempts[0]
   -> { startTime: 1796285627857, endTime: 1796285628517 }   // 660ms
 ```
 
-`playground-generate` stores the difference as `metadata.modelLatencyMs`, and
-the call history prefers it, falling back to `run.durationMs` for runs recorded
-before it was captured. That fallback is why older rows read noticeably slower
-than new ones.
+`playground-generate` stores the difference as `metadata.modelLatencyMs`.
+
+The call history reports both, as separate columns — **Task time** from
+`run.durationMs` and **Latency** from `modelLatencyMs` — so Trigger.dev's
+overhead is visible rather than conflated with the generation. Observed on one
+row: 1085ms task against 728ms model.
+
+Latency deliberately does **not** fall back to `durationMs`. With a task-time
+column present, substituting it would duplicate that column and relabel task
+duration as model latency. Runs predating the capture show `—` instead, which
+is honest. `taskLatency` is an optional field on `PromptObservation`, omitted by
+backends (Langfuse) where the generation is the whole story.
 
 ### `runs.list()` returns newest first
 

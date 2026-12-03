@@ -335,6 +335,12 @@ function ErrorView({ name, error }: { name: string; error: unknown }) {
   );
 }
 
+/** `PromptObservation` latencies are in seconds; display milliseconds. */
+function formatLatency(seconds: number | null): string {
+  if (seconds == null) return "—";
+  return `${(seconds * 1000).toFixed(0)} ms`;
+}
+
 /**
  * Format a USD cost without rounding small amounts to nothing.
  *
@@ -360,6 +366,10 @@ function CallHistorySection({
   backend: Backend;
 }) {
   if (!observations) return null;
+
+  // Only Trigger.dev wraps a generation in an outer unit of work, so the
+  // task-time column would be an empty column anywhere else.
+  const showTaskTime = backend === "triggerdev";
 
   return (
     <section className="mt-12 pt-6 border-t border-border">
@@ -394,6 +404,11 @@ function CallHistorySection({
                   <th className="px-4 py-2 text-left text-xs font-medium text-muted-foreground">
                     Model
                   </th>
+                  {showTaskTime && (
+                    <th className="px-4 py-2 text-right text-xs font-medium text-muted-foreground">
+                      Task time
+                    </th>
+                  )}
                   <th className="px-4 py-2 text-right text-xs font-medium text-muted-foreground">
                     Latency
                   </th>
@@ -420,8 +435,13 @@ function CallHistorySection({
                     <td className="px-4 py-2 text-xs text-muted-foreground truncate max-w-[160px]">
                       {obs.model ?? "—"}
                     </td>
+                    {showTaskTime && (
+                      <td className="px-4 py-2 text-xs text-right tabular-nums text-muted-foreground">
+                        {formatLatency(obs.taskLatency ?? null)}
+                      </td>
+                    )}
                     <td className="px-4 py-2 text-xs text-right tabular-nums">
-                      {obs.latency != null ? `${(obs.latency * 1000).toFixed(0)} ms` : "—"}
+                      {formatLatency(obs.latency)}
                     </td>
                     <td className="px-4 py-2 text-xs text-right tabular-nums text-muted-foreground">
                       {obs.inputTokens != null || obs.outputTokens != null

@@ -84,11 +84,16 @@ export function runsToObservations(runs: TriggerDevRunListItem[]): PromptObserva
       // call-history table multiplies by 1000 to display), so millisecond
       // sources must be divided by 1000.
       //
-      // Prefer the model call's own latency, captured from the AI Gateway by
-      // the task. run.durationMs is the whole task — worker start, the model
-      // call, metadata writes — so it overstates the generation. It is kept as
-      // a fallback for runs recorded before modelLatencyMs was captured.
-      latency: pickLatencySeconds(meta.modelLatencyMs, run.durationMs),
+      // The model call itself, captured from the AI Gateway by the task.
+      // Deliberately does NOT fall back to run.durationMs: that is the whole
+      // task, it is reported separately as taskLatency, and substituting it
+      // here would both duplicate that column and overstate the generation.
+      // Runs predating the capture show no model latency, which is honest.
+      latency: pickLatencySeconds(meta.modelLatencyMs),
+      // The whole task: worker start, the model call, metadata writes. Shown
+      // alongside latency so the overhead Trigger.dev adds is visible rather
+      // than conflated with the generation.
+      taskLatency: pickLatencySeconds(run.durationMs),
       model: typeof meta.model === "string" ? meta.model : null,
       promptVersion: numberOrNull(meta.promptVersion),
       inputTokens: numberOrNull(usage.prompt_tokens),
