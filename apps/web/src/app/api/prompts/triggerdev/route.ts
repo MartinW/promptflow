@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { configure, prompts } from "@trigger.dev/sdk";
 import { activeBackend } from "@/lib/backend";
 import { getServerClient } from "@/lib/server-client";
 import { generatePromptFile, promptFilePathFor, validateSlug } from "@/lib/triggerdev-codegen";
@@ -118,6 +119,133 @@ export async function POST(req: Request): Promise<Response> {
             "File written, but the prompt has not registered yet. Make sure `trigger.dev dev` is running; it registers on the next rebuild.",
         }),
   });
+}
+
+/**
+ * Edit a Trigger.dev prompt by rewriting its generated source file.
+ *
+ * Deliberately NOT an override. Trigger.dev's override API can change a
+ * prompt's body, but an override lives in the environment rather than your
+ * code, so the next deploy re-registers from `prompts.define()` and the edit
+ * disappears. Rewriting the file makes the change permanent and reviewable: it
+ * lands in git and the worker registers a new code-sourced version.
+ *
+ * Only prompts PromptFlow generated can be edited this way — a hand-authored
+ * definition may share a file with tasks, and rewriting it wholesale would
+ * destroy them. Those return 409 `not-generated`, same as DELETE.
+ */
+export async function PUT(req: Request): Promise<Response> {
+  if (activeBackend() !== "triggerdev") {
+    return json(400, { error: "Trigger.dev is not the active prompt backend" });
+  }
+
+  let body: CreateBody;
+  try {
+    body = (await req.json()) as CreateBody;
+  } catch {
+    return json(400, { error: "Invalid JSON body" });
+  }
+
+  const name = (body.name ?? "").trim();
+  const content = body.content ?? "";
+  const slugCheck = validateSlug(name);
+  if (!slugCheck.ok) return json(400, { error: slugCheck.error });
+  if (!content.trim()) return json(400, { error: "Prompt content is required" });
+
+  const relativePath = promptFilePathFor(name);
+  const code = generatePromptFile({
+    slug: name,
+    content,
+    description: body.description?.trim() || undefined,
+    model: body.model?.trim() || undefined,
+  });
+
+  if (process.env.NODE_ENV !== "development") {
+    return json(501, {
+      error: `Prompts can only be edited in local development. Update ${relativePath} in your repo and redeploy.`,
+      reason: "readonly-filesystem",
+      path: relativePath,
+      code,
+    });
+  }
+
+  const absolutePath = path.join(process.cwd(), relativePath);
+  if (!existsSync(absolutePath)) {
+    return json(409, {
+      error: `No generated file at ${relativePath}. This prompt is defined by hand — edit its prompts.define() call yourself, taking care not to disturb tasks sharing the file.`,
+      reason: "not-generated",
+      path: relativePath,
+      code,
+    });
+  }
+
+  // An active override shadows the code version at resolve time, so writing the
+  // file without clearing it would register the edit and leave it invisible —
+  // the prompt would keep resolving to the override. Clear it first so code
+  // wins again.
+  await clearOverride(name);
+
+  try {
+    await writeFile(absolutePath, code, { encoding: "utf8" });
+  } catch (err) {
+    return json(500, {
+      error: `Could not write ${relativePath}: ${err instanceof Error ? err.message : String(err)}`,
+      reason: "write-failed",
+      path: relativePath,
+      code,
+    });
+  }
+
+  // A rewrite produces a new version rather than a new prompt, so waiting for
+  // the slug to appear would pass instantly. Compare the body instead of the
+  // version number: version alone is unreliable while an override exists.
+  const registered = await waitForContent(name, content);
+
+  return json(200, {
+    ok: true,
+    name,
+    path: relativePath,
+    code,
+    registered,
+    ...(registered
+      ? {}
+      : {
+          warning:
+            "File written, but no new version has registered yet. Make sure `trigger.dev dev` is running; it registers on the next rebuild. Commit the file so the edit survives a fresh checkout.",
+        }),
+  });
+}
+
+/**
+ * Drop any active override so the code-deployed version is what resolves.
+ * Best-effort: no override is the normal case and errors here must not fail
+ * an otherwise valid edit.
+ */
+async function clearOverride(slug: string): Promise<void> {
+  const secretKey = process.env.TRIGGERDEV_SECRET_KEY;
+  if (!secretKey) return;
+  try {
+    configure({ secretKey });
+    await prompts.removeOverride(slug);
+  } catch {
+    // No override to remove, or the call failed — either way the write stands.
+  }
+}
+
+/** Poll until the registered prompt body matches what was written. */
+async function waitForContent(slug: string, expected: string): Promise<boolean> {
+  const client = getServerClient();
+  const deadline = Date.now() + REGISTER_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, REGISTER_POLL_MS));
+    try {
+      const prompt = await client.getPrompt(slug);
+      if (prompt.type === "text" && prompt.prompt === expected) return true;
+    } catch {
+      // keep polling
+    }
+  }
+  return false;
 }
 
 /**

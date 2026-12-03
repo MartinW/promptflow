@@ -48,6 +48,12 @@ export interface BackendCapabilities {
   createPrompt: boolean;
   /** Can a prompt (or version) be deleted through the backend's API? */
   deletePrompt: boolean;
+  /**
+   * Can an existing prompt's body be changed durably? Trigger.dev's override
+   * API can change it, but an override is environment-scoped and lost on the
+   * next deploy, so that does not count as an edit.
+   */
+  editPrompt: boolean;
   /** Does the backend record generations against a prompt? */
   observations: boolean;
   /** Does the backend support PromptFlow's `namespace:value` tags? */
@@ -62,15 +68,18 @@ const CAPABILITIES: Record<BackendKind, BackendCapabilities> = {
   langfuse: {
     createPrompt: true,
     deletePrompt: true,
+    editPrompt: true,
     observations: true,
     tags: true,
     chatPrompts: true,
     labels: true,
   },
   triggerdev: {
-    // No create or delete endpoint exists — prompts come from code + deploy.
+    // No create, delete or durable-edit endpoint exists — prompts come from
+    // code + deploy. Overrides can change a body but do not survive a deploy.
     createPrompt: false,
     deletePrompt: false,
+    editPrompt: false,
     // No prompt↔generation index; history is reconstructed from tagged runs.
     observations: true,
     // The tags field exists but code-defined prompts carry none and there is

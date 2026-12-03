@@ -2,9 +2,11 @@ import { PromptFlowError } from "@promptflow/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Card } from "@/components/ui/card";
+import { activeBackend, backendLabel, capabilitiesFor } from "@/lib/backend";
 import { parsePromptToShape } from "@/lib/prompt-shape";
-import { getServerClient, isBackendConfigured } from "@/lib/server-client";
+import { getServerClient } from "@/lib/server-client";
 import { EditPromptForm } from "./form";
+import { EditTriggerDevPromptForm } from "./triggerdev-form";
 
 export const dynamic = "force-dynamic";
 
@@ -15,9 +17,11 @@ export default async function EditPromptPage({
   params: Promise<{ name: string }>;
   searchParams: Promise<{ from?: string }>;
 }) {
-  if (!isBackendConfigured()) {
+  const backend = activeBackend();
+  if (!backend) {
     notFound();
   }
+  const capabilities = capabilitiesFor(backend);
 
   const { name: encodedName } = await params;
   const { from } = await searchParams;
@@ -28,16 +32,37 @@ export default async function EditPromptPage({
   let parsed: ReturnType<typeof parsePromptToShape>;
   let currentVersion = 0;
   let initialTags: string[] = [];
+  // Trigger.dev prompts are a single text template, edited raw rather than
+  // through the compose editor — that editor can emit a chat prompt or a
+  // config default, neither of which Trigger.dev supports.
+  let rawText = "";
   try {
     const prompt = await client.getPrompt(name, { version: baseVersion });
     parsed = parsePromptToShape(prompt);
     currentVersion = prompt.version;
     initialTags = prompt.tags;
+    rawText = prompt.type === "text" ? prompt.prompt : "";
   } catch (err) {
     if (err instanceof PromptFlowError && err.kind === "not_found") {
       notFound();
     }
     throw err;
+  }
+
+  if (!capabilities.editPrompt) {
+    return (
+      <main className="mx-auto max-w-2xl px-6 py-20 text-center space-y-3">
+        <p className="text-sm font-medium">Can't edit prompts on {backendLabel(backend)}</p>
+        <p className="text-sm text-muted-foreground">
+          Editing rewrites the prompt's source file, which needs a writable filesystem. Edit it
+          locally and commit the change, or update{" "}
+          <code className="font-mono">src/trigger/prompts/{name}.ts</code> directly.
+        </p>
+        <Link href={`/prompts/${encodedName}`} className="underline text-sm">
+          Go back
+        </Link>
+      </main>
+    );
   }
 
   if (parsed.kind === "unsupported") {
@@ -76,16 +101,33 @@ export default async function EditPromptPage({
       <header className="mb-8">
         <h1 className="text-2xl font-semibold tracking-tight">Edit prompt</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Saving creates a new version (current is v{currentVersion}). Tick "Promote to production"
-          to make this version the live one.
+          {backend === "triggerdev" ? (
+            <>
+              Saving rewrites the prompt's source file and registers a new version (current is v
+              {currentVersion}).
+            </>
+          ) : (
+            <>
+              Saving creates a new version (current is v{currentVersion}). Tick "Promote to
+              production" to make this version the live one.
+            </>
+          )}
         </p>
       </header>
-      <EditPromptForm
-        name={name}
-        initialShape={parsed.shape}
-        initialTags={initialTags.join(", ")}
-        baseVersion={currentVersion}
-      />
+      {backend === "triggerdev" ? (
+        <EditTriggerDevPromptForm
+          name={name}
+          initialContent={rawText}
+          initialDescription={undefined}
+        />
+      ) : (
+        <EditPromptForm
+          name={name}
+          initialShape={parsed.shape}
+          initialTags={initialTags.join(", ")}
+          baseVersion={currentVersion}
+        />
+      )}
     </main>
   );
 }

@@ -74,7 +74,7 @@ versions("greeting-test")[0]        -> "Say hello to {{name}} in a friendly, con
 ### Trigger.dev is not an inference provider
 
 It supplies compute and orchestration; the task still calls out to a model
-provider. With `AI_GATEWAY_API_KEY` unset, `playground-generate` fails:
+provider. With `AI_GATEWAY_API_KEY` unset, `promptflow-playground` fails:
 
 ```
 GatewayAuthenticationError: Unauthenticated request to AI Gateway.
@@ -158,7 +158,7 @@ Rather than a `runs.retrieve()` per row, PromptFlow mirrors them into run
 metadata:
 
 - at trigger time (`runViaTriggerDev`): `promptName`, `promptVersion`, `model`
-- during execution (`playground-generate`): `metadata.set("usage", …)`
+- during execution (`promptflow-playground`): `metadata.set("usage", …)`
 
 One `list()` call then populates the whole table. Verified:
 
@@ -193,7 +193,7 @@ The actual inference cost is on the AI SDK result, under
   "inputInferenceCost": "0.0000012", "outputInferenceCost": "0.000006" }
 ```
 
-`playground-generate` parses `cost` (falling back to `inferenceCost`) into
+`promptflow-playground` parses `cost` (falling back to `inferenceCost`) into
 `metadata.inferenceCostUsd`, which the call history reports. Verified: a run
 with `costInCents: 0` carried `inferenceCostUsd: 0.0000145`.
 
@@ -222,7 +222,7 @@ providerMetadata.gateway.routing.modelAttempts[0].providerAttempts[0]
   -> { startTime: 1796285627857, endTime: 1796285628517 }   // 660ms
 ```
 
-`playground-generate` stores the difference as `metadata.modelLatencyMs`.
+`promptflow-playground` stores the difference as `metadata.modelLatencyMs`.
 
 The call history reports both, as separate columns — **Task time** from
 `run.durationMs` and **Latency** from `modelLatencyMs` — so Trigger.dev's
@@ -239,13 +239,6 @@ backends (Langfuse) where the generation is the whole story.
 
 Verified against three tagged runs, so the call-history table needs no
 re-sorting.
-
-### Run metadata rejects `undefined`
-
-`metadata.set()` takes `DeserializedJson`, so `undefined` values fail
-typechecking (`Type 'undefined' is not assignable to type 'DeserializedJson'`).
-Coerce to `null`. Note the AI SDK returns `usage` fields as possibly
-`undefined`, so a usage object passed straight through will not compile.
 
 ### Run metadata rejects `undefined`
 
@@ -286,6 +279,78 @@ login profile.
 restarting the worker produces confusing failures that look like code bugs
 (this cost us two false diagnoses). **Restart the worker after editing `.env`.**
 
+## Two credentials, two homes
+
+Trigger.dev mode needs **two** different credentials, and conflating them is the
+easiest way to get a half-working setup. Measured, not assumed — see below.
+
+| Credential | Scope | Can do | Lives in |
+| --- | --- | --- | --- |
+| `TRIGGERDEV_SECRET_KEY` (`tr_dev_sk_…`) | one project, one env | trigger runs, read prompts | `apps/web/.env` |
+| Personal access token (`tr_pat_…`) | whole account | `dev`, `deploy` — i.e. **registration** | CLI store, or `TRIGGER_ACCESS_TOKEN` in CI |
+
+The secret key is runtime-only. It cannot register anything: there is no
+`tasks.create()`, no prompt-create endpoint, and no registration API at all.
+Code becomes real only when the CLI syncs or deploys it.
+
+### What this means for a new user
+
+Bringing only a secret key gives you a working prompt list, prompt detail, and
+override editing. It does **not** give you a working Playground, because the
+`promptflow-playground` task is not registered in *your* project yet — a
+triggered run parks in `PENDING_VERSION` instead of executing. The create-prompt
+form has the same shape: it writes `src/trigger/prompts/<slug>.ts` and returns
+`registered: false` with a warning, leaving the file inert until something
+registers it.
+
+Registration, once:
+
+```bash
+# Local — interactive, stores the token outside the repo
+npx trigger.dev@latest login
+npx trigger.dev@latest dev        # registers, and re-registers on every save
+
+# Hosted — TRIGGER_ACCESS_TOKEN as a CI secret, as a build step
+npx trigger.dev@latest deploy
+```
+
+In production there is no worker of yours: tasks execute on Trigger.dev's
+infrastructure. A read-only serverless function can trigger and poll
+indefinitely with just the secret key — it only needs the code registered once.
+
+### Don't move the PAT into `.env`
+
+Tempting, since the CLI also reads `TRIGGER_ACCESS_TOKEN` from the environment.
+Three reasons not to:
+
+- **Blast radius.** The PAT is account-scoped and can deploy to any project;
+  the secret key is one project, read/trigger only. Putting the broader
+  credential in the more exposed place is the wrong way round.
+- **Nothing there needs it.** Next.js loads `apps/web/.env` into the server
+  process, which only ever triggers and reads. It would be handing a deploy
+  credential to code that never deploys.
+- **It is inside the repo tree.** `.env*` is gitignored, but tooling that
+  snapshots a working tree can still pick it up. The CLI's own store
+  (`~/Library/Preferences/trigger` on macOS) is outside the repo entirely,
+  which is the point.
+
+### How to tell which credential did what
+
+Both halves of a prompt creation are visible:
+
+```
+app writes src/trigger/prompts/<slug>.ts, duplicate-checks, polls   <- secret key
+worker rebuilds and registers it                                     <- tr_pat_
+```
+
+The worker process has no `TRIGGER_SECRET_KEY` in its environment at all. Strip
+the stored PAT (run `dev` with a clean `HOME`) and it refuses to start:
+
+```
+◇  You must login to continue.
+◇  Please visit the following URL to login: https://cloud.trigger.dev/account/authorization-code/...
+```
+
 ## How the integration is wired
 
 Backend selection is env-driven (`src/lib/backend.ts`): Trigger.dev wins when
@@ -303,7 +368,7 @@ table drives which controls the UI offers.
 | `src/lib/triggerdev-orphans.ts` | registry vs. source-tree comparison |
 | `packages/core/src/backends/triggerdev-runs.ts` | run tag convention + run→call-history mapping |
 | `src/app/api/prompts/triggerdev/route.ts` | POST creates, DELETE removes (codegen) |
-| `src/trigger/playground-generate.ts` | the task the Playground dispatches to |
+| `src/trigger/promptflow-playground.ts` | the task the Playground dispatches to |
 
 ### Create and remove are codegen, and dev-only
 
@@ -331,7 +396,7 @@ alive.
 ### Playground execution
 
 With `TRIGGERDEV_SECRET_KEY` set, `/api/playground` dispatches to the
-`playground-generate` task instead of calling the model inline. It uses
+`promptflow-playground` task instead of calling the model inline. It uses
 `tasks.trigger()` + `runs.poll()` — **not** `tasks.triggerAndWait()`, which only
 works inside another task's run function and throws from a route handler. The
 SSE wire format is unchanged, so the Playground UI needs no changes.
@@ -369,6 +434,10 @@ SSE wire format is unchanged, so the Playground UI needs no changes.
   the gateway's `providerAttempts[0]` start/end delta.
 - Pin the CLI to the installed SDK version rather than bumping deps when
   `@latest` complains.
+- The secret key cannot register anything. Registration needs a PAT via
+  `trigger.dev login` (local) or `TRIGGER_ACCESS_TOKEN` (CI).
+- A run stuck in `PENDING_VERSION` means the task is not registered in that
+  environment, not that it is slow.
 - Anything the call history needs must be in run metadata — `runs.list()`
   returns no payload or output.
 

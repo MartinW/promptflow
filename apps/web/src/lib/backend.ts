@@ -55,6 +55,7 @@ function webCapabilities(backend: Backend): BackendCapabilities {
     ...base,
     createPrompt: codegenAvailable,
     deletePrompt: codegenAvailable,
+    editPrompt: codegenAvailable,
   };
 }
 
@@ -69,6 +70,7 @@ export function activeCapabilities(): BackendCapabilities {
     return {
       createPrompt: false,
       deletePrompt: false,
+      editPrompt: false,
       observations: false,
       tags: false,
       chatPrompts: false,

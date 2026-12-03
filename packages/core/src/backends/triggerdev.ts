@@ -92,18 +92,57 @@ export function createTriggerDevClient(config: TriggerDevConfig): PromptFlowClie
   // uses TRIGGERDEV_SECRET_KEY, so pass the key explicitly.
   configure({ secretKey: config.secretKey });
 
+  /**
+   * Max concurrent version lookups. `prompts.list()` returns only
+   * `currentVersion`, so a correct version list costs one request per prompt;
+   * this keeps that from becoming a thundering herd on a large project.
+   */
+  const VERSION_FETCH_CONCURRENCY = 8;
+
   async function listAll(): Promise<PromptMeta[]> {
     const res = await wrapped(() => prompts.list());
-    return (res.data ?? []).map((p) => ({
-      name: p.slug,
-      // list() reports only the current version; full history needs
-      // versions(slug) per prompt, which the detail page fetches.
-      versions: p.currentVersion ? [p.currentVersion] : [],
-      labels: p.currentVersion ? ["latest"] : [],
-      tags: p.tags ?? [],
-      lastUpdatedAt: p.updatedAt,
-      lastConfig: p.defaultModel ? { model: p.defaultModel } : {},
-    }));
+    const entries = res.data ?? [];
+
+    // `currentVersion` is the current CODE version, not the highest — a prompt
+    // with an override reports currentVersion=1 while version 2 exists — so
+    // neither it nor a 1..currentVersion range gives a correct count. The only
+    // accurate source is versions(slug), per prompt.
+    const versionsBySlug = new Map<string, TriggerDevVersion[]>();
+    for (let i = 0; i < entries.length; i += VERSION_FETCH_CONCURRENCY) {
+      const batch = entries.slice(i, i + VERSION_FETCH_CONCURRENCY);
+      await Promise.all(
+        batch.map(async (p) => {
+          try {
+            versionsBySlug.set(p.slug, await listVersions(p.slug));
+          } catch {
+            // One unreadable prompt must not blank the whole list; fall back
+            // to what list() told us.
+          }
+        }),
+      );
+    }
+
+    return entries.map((p) => {
+      const versions = versionsBySlug.get(p.slug);
+      const numbers = versions?.length
+        ? versions.map((v) => v.version).sort((a, b) => a - b)
+        : p.currentVersion
+          ? [p.currentVersion]
+          : [];
+      const labels = versions?.length
+        ? [...new Set(versions.flatMap((v) => v.labels ?? []))]
+        : p.currentVersion
+          ? ["latest"]
+          : [];
+      return {
+        name: p.slug,
+        versions: numbers,
+        labels,
+        tags: p.tags ?? [],
+        lastUpdatedAt: p.updatedAt,
+        lastConfig: p.defaultModel ? { model: p.defaultModel } : {},
+      };
+    });
   }
 
   return {
@@ -133,7 +172,15 @@ export function createTriggerDevClient(config: TriggerDevConfig): PromptFlowClie
       } else if (opts?.label) {
         match = versions.find((v) => v.labels?.includes(opts.label as string));
       } else {
+        // Selection order matters, and "current" is NOT the answer. An
+        // override is a separate version labelled `override` (source `api`),
+        // and it takes priority at resolve time while the code-deployed
+        // version keeps `latest`/`current`. Preferring `current` would show a
+        // stale body for any prompt that has been edited — measured: an
+        // override created v2 while v1 kept ["latest","current"], and
+        // resolve() returned v2.
         match =
+          versions.find((v) => v.labels?.includes("override")) ??
           versions.find((v) => v.labels?.includes("current")) ??
           versions.find((v) => v.labels?.includes("latest")) ??
           versions.reduce((a, b) => (b.version > a.version ? b : a));
@@ -164,8 +211,19 @@ export function createTriggerDevClient(config: TriggerDevConfig): PromptFlowClie
       return config.projectRef ?? null;
     },
 
+    /**
+     * Not supported here, for either a new prompt or a new version.
+     *
+     * Trigger.dev has no create endpoint. Its override API can change a
+     * prompt's body, but an override is environment-scoped and is NOT in your
+     * code — a redeploy re-registers from `prompts.define()` and the edit is
+     * gone. Saving a version that silently evaporates is worse than refusing,
+     * so edits go through codegen instead: the web app rewrites
+     * `src/trigger/prompts/<slug>.ts` and the worker registers a new
+     * code-sourced version. See `docs/trigger-dev.md`.
+     */
     async createPrompt(_input: CreatePromptInput): Promise<Prompt> {
-      throw readonlyError("created");
+      throw readonlyError("created or versioned");
     },
 
     async deletePrompt(_name: string, _opts?: { version?: number; label?: string }): Promise<void> {
