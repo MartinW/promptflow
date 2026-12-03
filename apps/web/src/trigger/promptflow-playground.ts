@@ -1,4 +1,4 @@
-import { metadata, task } from "@trigger.dev/sdk";
+import { metadata, prompts, task } from "@trigger.dev/sdk";
 import { gateway, generateText } from "ai";
 
 interface PlaygroundMessage {
@@ -7,10 +7,22 @@ interface PlaygroundMessage {
 }
 
 interface PlaygroundGeneratePayload {
-  messages: PlaygroundMessage[];
+  /** Pre-rendered messages. Used when the prompt isn't Trigger.dev's to resolve. */
+  messages?: PlaygroundMessage[];
   model: string;
   promptName: string;
   promptVersion?: number;
+  /**
+   * Resolve the prompt here rather than accepting rendered messages.
+   *
+   * Trigger.dev only links a generation to a prompt version when
+   * `prompts.resolve()` runs *inside the task* and its telemetry is attached
+   * to the AI SDK call — otherwise its dashboard shows "No generations yet"
+   * however many runs there have been. Only possible for Trigger.dev-backed
+   * text prompts; Langfuse prompts still arrive pre-rendered.
+   */
+  resolveInTask?: boolean;
+  variables?: Record<string, string>;
 }
 
 /**
@@ -20,29 +32,49 @@ interface PlaygroundGeneratePayload {
  * instead of inline in the Next.js request — same AI SDK call as the direct
  * "vercel" path, just dispatched as a task.
  */
-export const playgroundGenerateTask = task({
-  id: "playground-generate",
+export const promptflowPlaygroundTask = task({
+  id: "promptflow-playground",
   maxDuration: 120,
   run: async (payload: PlaygroundGeneratePayload) => {
-    const modelMessages = payload.messages.map((m) => {
-      const role = m.role === "assistant" || m.role === "system" ? m.role : "user";
-      return { role, content: m.content } as const;
+    const langfusePrompt = JSON.stringify({
+      name: payload.promptName,
+      version: payload.promptVersion,
     });
+
+    let modelMessages: { role: "user" | "assistant" | "system"; content: string }[];
+    let telemetry: Record<string, unknown>;
+
+    if (payload.resolveInTask) {
+      // Resolving here is what produces the prompt↔generation link in
+      // Trigger.dev's dashboard. Note resolve() DROPS any variable it wasn't
+      // given, where the route's renderPrompt leaves `{{placeholder}}` visible
+      // — so an unsupplied variable vanishes silently on this path.
+      const resolved = await prompts.resolve(
+        payload.promptName as never,
+        (payload.variables ?? {}) as never,
+        payload.promptVersion ? { version: payload.promptVersion } : undefined,
+      );
+      modelMessages = [{ role: "user", content: resolved.text }];
+      // Merge rather than spread wholesale: toAISDKTelemetry() carries the
+      // Trigger.dev linkage but no functionId, which Langfuse groups on.
+      const td = resolved.toAISDKTelemetry({ langfusePrompt });
+      telemetry = { ...td.experimental_telemetry, functionId: "playground" };
+    } else {
+      modelMessages = (payload.messages ?? []).map((m) => {
+        const role = m.role === "assistant" || m.role === "system" ? m.role : "user";
+        return { role, content: m.content } as const;
+      });
+      telemetry = {
+        isEnabled: true,
+        functionId: "playground",
+        metadata: { langfusePrompt, tags: ["playground", "trigger-dev"] },
+      };
+    }
 
     const result = await generateText({
       model: gateway(payload.model),
       messages: modelMessages,
-      experimental_telemetry: {
-        isEnabled: true,
-        functionId: "playground",
-        metadata: {
-          langfusePrompt: JSON.stringify({
-            name: payload.promptName,
-            version: payload.promptVersion,
-          }),
-          tags: ["playground", "trigger-dev"],
-        },
-      },
+      experimental_telemetry: telemetry as never,
     });
 
     const usage = {

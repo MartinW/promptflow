@@ -103,12 +103,19 @@ export interface TriggerDevRunOptions {
   messages: { role: string; content: string }[];
   model: string;
   prompt: Prompt;
+  /**
+   * Let the task call `prompts.resolve()` itself instead of using `messages`.
+   * Only valid for Trigger.dev-backed text prompts, and the only way its
+   * dashboard links the generation to the prompt version.
+   */
+  resolveInTask?: boolean;
+  variables?: Record<string, string>;
 }
 
 const TRIGGER_DEV_RUN_TIMEOUT_MS = 90_000;
 
 /**
- * Run a Playground generation as a Trigger.dev task (`playground-generate`)
+ * Run a Playground generation as a Trigger.dev task (`promptflow-playground`)
  * instead of calling the model inline. Triggers the task, then polls for
  * completion with `runs.poll` — `tasks.triggerAndWait` only works from inside
  * another task's run function, and this is a plain Next.js route handler.
@@ -134,12 +141,14 @@ export function runViaTriggerDev(opts: TriggerDevRunOptions): ReadableStream<Uin
         configure({ secretKey });
 
         const handle = await tasks.trigger(
-          "playground-generate",
+          "promptflow-playground",
           {
-            messages: opts.messages,
             model: opts.model,
             promptName: opts.prompt.name,
             promptVersion: opts.prompt.version,
+            ...(opts.resolveInTask
+              ? { resolveInTask: true, variables: opts.variables ?? {} }
+              : { messages: opts.messages }),
           },
           {
             // The prompt tag is how a prompt's call history is found later:

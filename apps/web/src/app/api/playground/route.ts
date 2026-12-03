@@ -1,8 +1,13 @@
-import { isPlaceholder, renderPrompt, type Prompt } from "@promptflow/core";
-import { pickProvider, runViaTriggerDev, streamViaVercel } from "@/lib/aiprovider";
-import { getServerClient, isLangfuseConfigured } from "@/lib/server-client";
+import {
+  type LangfuseGenerationAttributes,
+  LangfuseOtelSpanAttributes,
+  startObservation,
+} from "@langfuse/tracing";
+import { isPlaceholder, type Prompt, renderPrompt } from "@promptflow/core";
 import { langfuseSpanProcessor } from "@/instrumentation";
-import { startObservation, LangfuseOtelSpanAttributes, type LangfuseGenerationAttributes } from "@langfuse/tracing";
+import { pickProvider, runViaTriggerDev, streamViaVercel } from "@/lib/aiprovider";
+import { activeBackend } from "@/lib/backend";
+import { getServerClient, isLangfuseConfigured } from "@/lib/server-client";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +61,10 @@ export async function POST(req: Request): Promise<Response> {
 
   const provider = pickProvider();
   if (!provider) {
-    return jsonError(500, "None of TRIGGER_SECRET_KEY, AI_GATEWAY_API_KEY, or OPENROUTER_API_KEY is configured");
+    return jsonError(
+      500,
+      "None of TRIGGER_SECRET_KEY, AI_GATEWAY_API_KEY, or OPENROUTER_API_KEY is configured",
+    );
   }
 
   let messages: ChatMessage[];
@@ -89,10 +97,17 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   if (provider === "triggerdev") {
+    // When Trigger.dev is also the prompt store, let the task resolve the
+    // prompt itself — that is what populates the generations view on the
+    // prompt in Trigger.dev's dashboard. Chat prompts and Langfuse-backed
+    // prompts keep the pre-rendered path, which the task still accepts.
+    const resolveInTask = activeBackend() === "triggerdev" && fetchedPrompt.type === "text";
     const stream = runViaTriggerDev({
       messages,
       model: body.model,
       prompt: fetchedPrompt,
+      resolveInTask,
+      variables: body.variables ?? {},
     });
     return sseResponse(stream, "triggerdev");
   }
@@ -120,7 +135,10 @@ export async function POST(req: Request): Promise<Response> {
   const gen = isLangfuseConfigured()
     ? startObservation("playground", genAttrs, { asType: "generation" as const })
     : null;
-  gen?.otelSpan.setAttribute(LangfuseOtelSpanAttributes.TRACE_TAGS, JSON.stringify(["playground", "openrouter"]));
+  gen?.otelSpan.setAttribute(
+    LangfuseOtelSpanAttributes.TRACE_TAGS,
+    JSON.stringify(["playground", "openrouter"]),
+  );
 
   const upstream = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
@@ -225,7 +243,10 @@ export async function POST(req: Request): Promise<Response> {
   return sseResponse(stream, "openrouter");
 }
 
-function sseResponse(stream: ReadableStream<Uint8Array>, provider: "triggerdev" | "vercel" | "openrouter"): Response {
+function sseResponse(
+  stream: ReadableStream<Uint8Array>,
+  provider: "triggerdev" | "vercel" | "openrouter",
+): Response {
   return new Response(stream, {
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",
