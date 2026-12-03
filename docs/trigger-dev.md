@@ -292,6 +292,8 @@ SSE wire format is unchanged, so the Playground UI needs no changes.
 - `trigger.dev runs get <id>` defaults to prod; pass `-e dev` or it reports
   "Not found" for a dev run.
 - Run metadata can't hold `undefined`; coerce to `null`.
+- `PromptObservation.latency` is in **seconds** (Langfuse's unit); Trigger.dev
+  reports `durationMs`, so divide by 1000 when mapping.
 - Pin the CLI to the installed SDK version rather than bumping deps when
   `@latest` complains.
 - Anything the call history needs must be in run metadata — `runs.list()`

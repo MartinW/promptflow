@@ -108,6 +108,11 @@ export interface PromptObservation {
   traceId: string;
   startTime: string;
   endTime: string | null;
+  /**
+   * Duration in **seconds** (Langfuse's unit). Consumers displaying
+   * milliseconds must multiply by 1000; backends reporting milliseconds must
+   * divide before populating this.
+   */
   latency: number | null;
   model: string | null;
   promptVersion: number | null;

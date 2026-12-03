@@ -70,7 +70,10 @@ export function runsToObservations(runs: TriggerDevRunListItem[]): PromptObserva
       traceId: run.id,
       startTime: startTime ?? new Date(0).toISOString(),
       endTime: toIso(run.finishedAt),
-      latency: numberOrNull(run.durationMs),
+      // PromptObservation.latency is in SECONDS (Langfuse's unit, which the
+      // call-history table multiplies by 1000 to display). Trigger.dev reports
+      // durationMs, so it has to be converted or the row reads 1000x too slow.
+      latency: run.durationMs != null ? run.durationMs / 1000 : null,
       model: typeof meta.model === "string" ? meta.model : null,
       promptVersion: numberOrNull(meta.promptVersion),
       inputTokens: numberOrNull(usage.prompt_tokens),
