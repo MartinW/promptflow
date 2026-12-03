@@ -1,8 +1,10 @@
 /**
  * Error types thrown by `@promptflow/core`.
  *
- * Wrapping Langfuse SDK errors lets callers handle them by category instead
- * of pattern-matching on error messages or HTTP status codes.
+ * Wrapping a prompt backend's SDK errors lets callers handle them by category
+ * instead of pattern-matching on error messages or HTTP status codes. Messages
+ * stay provider-neutral because more than one backend routes through here
+ * (Langfuse via `createClient`, Trigger.dev via the web app's client).
  */
 
 export type PromptFlowErrorKind =
@@ -40,13 +42,13 @@ export class PromptFlowError extends Error {
 export function wrapError(err: unknown): PromptFlowError {
   if (err instanceof PromptFlowError) return err;
 
-  // Langfuse's SDK throws raw fetch `Response` objects on HTTP errors;
+  // Some SDKs (Langfuse) throw raw fetch `Response` objects on HTTP errors;
   // their default `String()` is `[object Response]`, which is useless.
   // Surface the status text + url instead.
   if (typeof Response !== "undefined" && err instanceof Response) {
     return new PromptFlowError(
       mapStatusToKind(err.status),
-      `Langfuse ${err.status} ${err.statusText || ""} (${err.url})`.trim(),
+      `HTTP ${err.status} ${err.statusText || ""} (${err.url})`.trim(),
       { cause: err, status: err.status },
     );
   }
@@ -55,7 +57,7 @@ export function wrapError(err: unknown): PromptFlowError {
   const status = extractStatus(err);
 
   if (status === 401 || status === 403) {
-    return new PromptFlowError("auth", "Langfuse rejected the credentials", {
+    return new PromptFlowError("auth", "The prompt backend rejected the credentials", {
       cause: err,
       status,
     });
@@ -67,13 +69,13 @@ export function wrapError(err: unknown): PromptFlowError {
     });
   }
   if (status === 429) {
-    return new PromptFlowError("rate_limit", "Langfuse rate limit exceeded", {
+    return new PromptFlowError("rate_limit", "Prompt backend rate limit exceeded", {
       cause: err,
       status,
     });
   }
   if (status && status >= 500) {
-    return new PromptFlowError("network", `Langfuse upstream error (${status})`, {
+    return new PromptFlowError("network", `Prompt backend upstream error (${status})`, {
       cause: err,
       status,
     });

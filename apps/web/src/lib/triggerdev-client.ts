@@ -9,6 +9,7 @@ import {
   type PromptMeta,
   type PromptObservation,
   type TextPrompt,
+  wrapError,
 } from "@promptflow/core";
 import { configure, prompts, runs } from "@trigger.dev/sdk";
 import {
@@ -63,8 +64,26 @@ function toPrompt(slug: string, v: TriggerDevVersion): TextPrompt {
   };
 }
 
+/**
+ * Run an SDK call with its errors mapped to `PromptFlowError`, matching the
+ * Langfuse client's contract.
+ *
+ * This is not cosmetic. Callers branch on `err.kind` — the prompt detail page
+ * calls `notFound()` for `"not_found"` — so an unwrapped SDK error makes a
+ * missing prompt render a generic "couldn't load" view with HTTP 200 instead
+ * of a 404. Trigger.dev throws its own `NotFoundError`, which core's
+ * `wrapError` already classifies correctly.
+ */
+async function wrapped<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    throw wrapError(err);
+  }
+}
+
 async function listVersions(slug: string): Promise<TriggerDevVersion[]> {
-  const res = await prompts.versions(slug);
+  const res = await wrapped(() => prompts.versions(slug));
   return (res.data ?? []) as unknown as TriggerDevVersion[];
 }
 
@@ -80,7 +99,7 @@ export function createTriggerDevClient(config: TriggerDevClientConfig): PromptFl
   configure({ secretKey: config.secretKey });
 
   async function listAll(): Promise<PromptMeta[]> {
-    const res = await prompts.list();
+    const res = await wrapped(() => prompts.list());
     return (res.data ?? []).map((p) => ({
       name: p.slug,
       // list() reports only the current version; full history needs
@@ -167,15 +186,14 @@ export function createTriggerDevClient(config: TriggerDevClientConfig): PromptFl
       // reconstructed from runs tagged with this prompt by the Playground.
       // Only runs PromptFlow dispatched carry the tag — a model call made
       // elsewhere in your own code won't appear here unless it tags its run
-      // the same way.
+      // the same way (export: `promptRunTag`).
       //
-      // Note the cost column reflects Trigger.dev *compute*, not inference
-      // spend: the task pays a model provider separately and Trigger.dev never
-      // sees that bill.
-      const res = await runs.list({
-        tag: promptRunTag(name),
-        limit: opts?.limit ?? 20,
-      });
+      // Cost, token usage and model latency come from run metadata written by
+      // the task from the AI Gateway response — see triggerdev-runs.ts for why
+      // Trigger.dev's own costInCents and durationMs are the wrong sources.
+      const res = await wrapped(() =>
+        runs.list({ tag: promptRunTag(name), limit: opts?.limit ?? 20 }),
+      );
       return runsToObservations(res.data as unknown as TriggerDevRunListItem[]);
     },
   };
