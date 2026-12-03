@@ -207,6 +207,26 @@ Two display notes:
   magnitude instead.
 - Runs recorded before this was added have no `inferenceCostUsd` and show `—`.
 
+### Latency: the run duration is not the model latency
+
+`run.durationMs` covers the whole task — worker start, the model call, metadata
+writes — so using it for a column labelled "latency" overstates the
+generation. Measured on one call: a 672ms provider attempt inside a 1050ms
+`generateText`, inside a longer run. A live run showed `durationMs` 1085ms
+against a model latency of 728ms.
+
+The gateway records the provider attempt's own start and end as epoch ms:
+
+```
+providerMetadata.gateway.routing.modelAttempts[0].providerAttempts[0]
+  -> { startTime: 1796285627857, endTime: 1796285628517 }   // 660ms
+```
+
+`playground-generate` stores the difference as `metadata.modelLatencyMs`, and
+the call history prefers it, falling back to `run.durationMs` for runs recorded
+before it was captured. That fallback is why older rows read noticeably slower
+than new ones.
+
 ### `runs.list()` returns newest first
 
 Verified against three tagged runs, so the call-history table needs no
@@ -333,6 +353,8 @@ SSE wire format is unchanged, so the Playground UI needs no changes.
   reports `durationMs`, so divide by 1000 when mapping.
 - `run.costInCents` is compute, not inference. Model cost lives on
   `providerMetadata.gateway.cost` as a USD decimal string.
+- `run.durationMs` is the whole task, not the model call. True model latency is
+  the gateway's `providerAttempts[0]` start/end delta.
 - Pin the CLI to the installed SDK version rather than bumping deps when
   `@latest` complains.
 - Anything the call history needs must be in run metadata — `runs.list()`

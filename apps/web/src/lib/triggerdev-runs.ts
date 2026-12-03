@@ -52,6 +52,15 @@ function numberOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+/** First available millisecond value, converted to seconds. */
+function pickLatencySeconds(...candidatesMs: unknown[]): number | null {
+  for (const candidate of candidatesMs) {
+    const ms = numberOrNull(candidate);
+    if (ms != null) return ms / 1000;
+  }
+  return null;
+}
+
 /**
  * Map runs to `PromptObservation`s so the existing call-history table renders
  * unchanged. Fields Trigger.dev has no equivalent for are null rather than
@@ -72,9 +81,14 @@ export function runsToObservations(runs: TriggerDevRunListItem[]): PromptObserva
       startTime: startTime ?? new Date(0).toISOString(),
       endTime: toIso(run.finishedAt),
       // PromptObservation.latency is in SECONDS (Langfuse's unit, which the
-      // call-history table multiplies by 1000 to display). Trigger.dev reports
-      // durationMs, so it has to be converted or the row reads 1000x too slow.
-      latency: run.durationMs != null ? run.durationMs / 1000 : null,
+      // call-history table multiplies by 1000 to display), so millisecond
+      // sources must be divided by 1000.
+      //
+      // Prefer the model call's own latency, captured from the AI Gateway by
+      // the task. run.durationMs is the whole task — worker start, the model
+      // call, metadata writes — so it overstates the generation. It is kept as
+      // a fallback for runs recorded before modelLatencyMs was captured.
+      latency: pickLatencySeconds(meta.modelLatencyMs, run.durationMs),
       model: typeof meta.model === "string" ? meta.model : null,
       promptVersion: numberOrNull(meta.promptVersion),
       inputTokens: numberOrNull(usage.prompt_tokens),

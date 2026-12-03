@@ -73,10 +73,30 @@ export const playgroundGenerateTask = task({
     // bill, so without this the call history would show $0.00 for a generation
     // that did cost money.
     const gatewayMeta = result.providerMetadata?.gateway as
-      | { cost?: string; inferenceCost?: string }
+      | {
+          cost?: string;
+          inferenceCost?: string;
+          routing?: {
+            modelAttempts?: Array<{
+              providerAttempts?: Array<{ startTime?: number; endTime?: number }>;
+            }>;
+          };
+        }
       | undefined;
     const costUsd = Number.parseFloat(gatewayMeta?.cost ?? gatewayMeta?.inferenceCost ?? "");
     metadata.set("inferenceCostUsd", Number.isFinite(costUsd) ? costUsd : null);
+
+    // Latency of the model call itself. The run's own durationMs covers the
+    // whole task — worker start, this call, metadata writes — so using it in a
+    // column labelled "latency" overstates the model (measured: 672ms provider
+    // call inside a 1050ms generateText, inside a longer run). The gateway
+    // records the provider attempt's start/end as epoch ms.
+    const attempt = gatewayMeta?.routing?.modelAttempts?.[0]?.providerAttempts?.[0];
+    const modelLatencyMs =
+      attempt?.startTime != null && attempt?.endTime != null
+        ? attempt.endTime - attempt.startTime
+        : null;
+    metadata.set("modelLatencyMs", modelLatencyMs);
 
     return { text: result.text, usage };
   },
