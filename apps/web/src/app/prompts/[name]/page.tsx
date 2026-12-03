@@ -335,6 +335,23 @@ function ErrorView({ name, error }: { name: string; error: unknown }) {
   );
 }
 
+/**
+ * Format a USD cost without rounding small amounts to nothing.
+ *
+ * A single cheap generation costs well under a cent (e.g. $0.0000072), which a
+ * fixed 4-decimal format renders as "$0.0000" — indistinguishable from free.
+ * Scale the precision to the magnitude instead so the number stays readable
+ * and honest.
+ */
+function formatCost(cost: number | null): string {
+  if (cost == null) return "—";
+  if (cost === 0) return "$0";
+  if (cost >= 0.01) return `$${cost.toFixed(2)}`;
+  if (cost >= 0.0001) return `$${cost.toFixed(4)}`;
+  // Below a hundredth of a cent, show two significant figures.
+  return `$${cost.toPrecision(2)}`;
+}
+
 function CallHistorySection({
   observations,
   backend,
@@ -415,7 +432,7 @@ function CallHistorySection({
                       {obs.cachedTokens != null ? obs.cachedTokens : "—"}
                     </td>
                     <td className="px-4 py-2 text-xs text-right tabular-nums text-muted-foreground">
-                      {obs.totalCost != null ? `$${obs.totalCost.toFixed(4)}` : "—"}
+                      {formatCost(obs.totalCost)}
                     </td>
                   </tr>
                 ))}

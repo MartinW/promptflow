@@ -172,15 +172,52 @@ One `list()` call then populates the whole table. Verified:
                            "total_tokens": 28 } } }
 ```
 
-Two honest limits on this view:
+One honest limit on this view: **it only covers runs PromptFlow dispatched.** A
+model call made elsewhere in your own code won't appear unless it tags its run
+the same way. The tag helper is exported (`promptRunTag` in
+`src/lib/triggerdev-runs.ts`) so your own tasks can opt in.
 
-- **It only covers runs PromptFlow dispatched.** A model call made elsewhere in
-  your own code won't appear unless it tags its run the same way. The tag
-  helper is exported (`promptRunTag` in `src/lib/triggerdev-runs.ts`) so your
-  own tasks can opt in.
-- **The cost column is Trigger.dev compute, not inference spend.** The task
-  pays the model provider separately and Trigger.dev never sees that bill, so
-  a row can read `$0.00` while the generation did cost money.
+### Inference cost comes from the AI Gateway, not Trigger.dev
+
+`run.costInCents` is Trigger.dev **compute**. It is not the model bill — the
+task pays the provider separately and Trigger.dev never sees that spend, so a
+run that cost real money reports `costInCents: 0`. Using it for a column
+labelled "cost" shows the wrong number.
+
+The actual inference cost is on the AI SDK result, under
+`providerMetadata.gateway`, as a decimal string in USD:
+
+```json
+{ "cost": "0.0000072", "marketCost": "0.0000072", "surchargeCost": "0",
+  "gatewayCost": "0.0000072", "inferenceCost": "0.0000072",
+  "inputInferenceCost": "0.0000012", "outputInferenceCost": "0.000006" }
+```
+
+`playground-generate` parses `cost` (falling back to `inferenceCost`) into
+`metadata.inferenceCostUsd`, which the call history reports. Verified: a run
+with `costInCents: 0` carried `inferenceCostUsd: 0.0000145`.
+
+`usage.cachedInputTokens` is available from the same result and feeds the
+cached-tokens column.
+
+Two display notes:
+
+- These amounts are far below a cent, so a fixed 4-decimal format renders
+  `$0.0000` — indistinguishable from free. `formatCost` scales precision to
+  magnitude instead.
+- Runs recorded before this was added have no `inferenceCostUsd` and show `—`.
+
+### `runs.list()` returns newest first
+
+Verified against three tagged runs, so the call-history table needs no
+re-sorting.
+
+### Run metadata rejects `undefined`
+
+`metadata.set()` takes `DeserializedJson`, so `undefined` values fail
+typechecking (`Type 'undefined' is not assignable to type 'DeserializedJson'`).
+Coerce to `null`. Note the AI SDK returns `usage` fields as possibly
+`undefined`, so a usage object passed straight through will not compile.
 
 ### Run metadata rejects `undefined`
 
@@ -294,6 +331,8 @@ SSE wire format is unchanged, so the Playground UI needs no changes.
 - Run metadata can't hold `undefined`; coerce to `null`.
 - `PromptObservation.latency` is in **seconds** (Langfuse's unit); Trigger.dev
   reports `durationMs`, so divide by 1000 when mapping.
+- `run.costInCents` is compute, not inference. Model cost lives on
+  `providerMetadata.gateway.cost` as a USD decimal string.
 - Pin the CLI to the installed SDK version rather than bumping deps when
   `@latest` complains.
 - Anything the call history needs must be in run metadata — `runs.list()`

@@ -63,7 +63,20 @@ export const playgroundGenerateTask = task({
       prompt_tokens: usage.prompt_tokens ?? null,
       completion_tokens: usage.completion_tokens ?? null,
       total_tokens: usage.total_tokens ?? null,
+      // Vercel AI Gateway reports cached input tokens separately.
+      cached_tokens: result.usage?.cachedInputTokens ?? null,
     });
+
+    // Real inference spend. The AI Gateway returns it on providerMetadata as a
+    // decimal string in USD (e.g. "0.0000072"), which is the only place it
+    // appears — Trigger.dev's own costInCents covers compute, not the model
+    // bill, so without this the call history would show $0.00 for a generation
+    // that did cost money.
+    const gatewayMeta = result.providerMetadata?.gateway as
+      | { cost?: string; inferenceCost?: string }
+      | undefined;
+    const costUsd = Number.parseFloat(gatewayMeta?.cost ?? gatewayMeta?.inferenceCost ?? "");
+    metadata.set("inferenceCostUsd", Number.isFinite(costUsd) ? costUsd : null);
 
     return { text: result.text, usage };
   },

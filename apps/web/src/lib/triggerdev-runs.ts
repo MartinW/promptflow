@@ -29,6 +29,7 @@ interface TriggerDevRunUsage {
   prompt_tokens?: number | null;
   completion_tokens?: number | null;
   total_tokens?: number | null;
+  cached_tokens?: number | null;
 }
 
 /** The subset of a `runs.list()` item this mapping needs. */
@@ -78,11 +79,11 @@ export function runsToObservations(runs: TriggerDevRunListItem[]): PromptObserva
       promptVersion: numberOrNull(meta.promptVersion),
       inputTokens: numberOrNull(usage.prompt_tokens),
       outputTokens: numberOrNull(usage.completion_tokens),
-      // Trigger.dev doesn't surface cached-token counts.
-      cachedTokens: null,
-      // costInCents covers compute, not inference — see the note in
-      // getPromptObservations about why that is reported as-is.
-      totalCost: run.costInCents != null ? run.costInCents / 100 : null,
+      cachedTokens: numberOrNull(usage.cached_tokens),
+      // Inference spend in USD, captured from the AI Gateway by the task.
+      // Deliberately NOT run.costInCents — that is Trigger.dev compute, which
+      // would show the wrong number in a column labelled cost.
+      totalCost: numberOrNull(meta.inferenceCostUsd),
     };
   });
 }
