@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getClientOrExit } from "../../src/client";
 import { pushCommand } from "../../src/commands/push";
-import { TEXT_PROMPT, captureOutput, makeMockClient, resetCmd } from "../helpers";
+import { captureOutput, makeMockClient, resetCmd, TEXT_PROMPT } from "../helpers";
 
 vi.mock("../../src/client", () => ({
   getClientOrExit: vi.fn(),
   getOpenRouterKeyOrExit: vi.fn(),
+  // push now refuses up front on a backend without create; the real guard
+  // calls process.exit, so stub it out and assert behaviour separately.
+  requireCapabilityOrExit: vi.fn(),
 }));
 
 vi.mock("node:fs", async () => {
@@ -25,7 +28,16 @@ describe("prompts push", () => {
     client = makeMockClient();
     vi.mocked(getClientOrExit).mockReturnValue({
       client: client as never,
-      host: "https://example.test",
+      kind: "langfuse",
+      origin: "https://example.test",
+      capabilities: {
+        createPrompt: true,
+        deletePrompt: true,
+        observations: true,
+        tags: true,
+        chatPrompts: true,
+        labels: true,
+      },
     });
     out = captureOutput();
     vi.spyOn(process, "exit").mockImplementation(() => {
@@ -89,8 +101,6 @@ describe("prompts push", () => {
 
   it("throws when the file has no valid type field", async () => {
     readFileSync.mockReturnValue(JSON.stringify({ name: "bad", prompt: "hello" }));
-    await expect(
-      pushCommand.parseAsync(["node", "push", "bad.json"]),
-    ).rejects.toThrow(/type/);
+    await expect(pushCommand.parseAsync(["node", "push", "bad.json"])).rejects.toThrow(/type/);
   });
 });

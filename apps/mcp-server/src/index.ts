@@ -1,6 +1,6 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { createClient } from "@promptflow/core/backends";
+import { capabilitiesOf, createPromptBackend } from "@promptflow/core/backends";
 import { PromptCache } from "./cache";
 import { loadConfig } from "./config";
 import { registerPromptHandlers } from "./handlers/prompts";
@@ -11,11 +11,15 @@ async function main(): Promise<void> {
   const config = loadConfig();
   const logger = makeLogger(config);
 
-  const client = createClient({
-    publicKey: config.langfusePublicKey,
-    secretKey: config.langfuseSecretKey,
-    host: config.langfuseHost,
-  });
+  const client = createPromptBackend(config.backend);
+
+  // A tag filter against a backend without tags would expose nothing, which
+  // looks like a broken server rather than a misconfiguration.
+  if (config.tagFilter && !capabilitiesOf(config.backendKind).tags) {
+    process.stderr.write(
+      `promptflow-mcp: PROMPTFLOW_TAG_FILTER is set but ${config.backendKind} prompts have no tags; no prompts will match.\n`,
+    );
+  }
   const cache = new PromptCache(
     client,
     config.cacheTtlSec * 1000,
@@ -41,7 +45,8 @@ async function main(): Promise<void> {
   await server.connect(transport);
   logger.info(
     "ready",
-    `host=${config.langfuseHost}`,
+    `backend=${config.backendKind}`,
+    `origin=${config.origin}`,
     `tagFilter=${config.tagFilter ?? "—"}`,
     `runPrompt=${config.openrouterApiKey ? "enabled" : "disabled"}`,
   );

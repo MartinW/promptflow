@@ -20,11 +20,16 @@ function makeCache(prompts: PromptMeta[] = [], get?: (name: string) => Prompt): 
 function makeClient(overrides: Partial<PromptFlowClient> = {}): PromptFlowClient {
   return {
     listPrompts: vi.fn(async () => []),
-    getPrompt: vi.fn(async () => { throw new Error("not implemented"); }),
+    getPrompt: vi.fn(async () => {
+      throw new Error("not implemented");
+    }),
     getPromptByTag: vi.fn(async () => null),
     listByFilter: vi.fn(async () => []),
     getProjectName: vi.fn(async () => null),
-    createPrompt: vi.fn(async (input) => ({ ...input, version: 1, labels: input.labels ?? [], commitMessage: null }) as Prompt),
+    createPrompt: vi.fn(
+      async (input) =>
+        ({ ...input, version: 1, labels: input.labels ?? [], commitMessage: null }) as Prompt,
+    ),
     deletePrompt: vi.fn(async () => {}),
     ...overrides,
   };
@@ -70,7 +75,11 @@ describe("MCP smoke", () => {
     });
 
     it("declares an MCP-compliant inputSchema on every tool", () => {
-      const tools = buildTools(makeCache(), makeConfig({ openrouterApiKey: "sk-or-test" }), makeClient());
+      const tools = buildTools(
+        makeCache(),
+        makeConfig({ openrouterApiKey: "sk-or-test" }),
+        makeClient(),
+      );
       for (const tool of tools) {
         expect(tool.inputSchema, `tool "${tool.name}" inputSchema`).toMatchObject({
           type: "object",
@@ -129,6 +138,7 @@ describe("MCP smoke", () => {
       for (const key of Object.keys(process.env)) {
         if (
           key.startsWith("LANGFUSE_") ||
+          key.startsWith("TRIGGERDEV_") ||
           key === "OPENROUTER_API_KEY" ||
           key.startsWith("PROMPTFLOW_")
         ) {
@@ -141,6 +151,7 @@ describe("MCP smoke", () => {
       for (const key of Object.keys(process.env)) {
         if (
           key.startsWith("LANGFUSE_") ||
+          key.startsWith("TRIGGERDEV_") ||
           key === "OPENROUTER_API_KEY" ||
           key.startsWith("PROMPTFLOW_")
         ) {
@@ -157,14 +168,43 @@ describe("MCP smoke", () => {
       process.env.LANGFUSE_BASE_URL = "https://wrong.test";
 
       const cfg = loadConfig();
-      expect(cfg.langfuseHost).toBe("https://example.test");
+      expect(cfg.backendKind).toBe("langfuse");
+      expect(cfg.backend).toMatchObject({ kind: "langfuse", host: "https://example.test" });
+      expect(cfg.origin).toBe("https://example.test");
     });
 
     it("defaults host to cloud.langfuse.com when nothing is set", () => {
       process.env.LANGFUSE_PUBLIC_KEY = "pk-test";
       process.env.LANGFUSE_SECRET_KEY = "sk-test";
       const cfg = loadConfig();
-      expect(cfg.langfuseHost).toBe("https://cloud.langfuse.com");
+      expect(cfg.backend).toMatchObject({
+        kind: "langfuse",
+        host: "https://cloud.langfuse.com",
+      });
+    });
+
+    it("selects Trigger.dev when its key is set, over Langfuse", () => {
+      process.env.LANGFUSE_PUBLIC_KEY = "pk-test";
+      process.env.LANGFUSE_SECRET_KEY = "sk-test";
+      process.env.TRIGGERDEV_SECRET_KEY = "tr_dev_test";
+
+      const cfg = loadConfig();
+      expect(cfg.backendKind).toBe("triggerdev");
+      expect(cfg.backend).toMatchObject({ kind: "triggerdev", secretKey: "tr_dev_test" });
+    });
+
+    it("reports the Trigger.dev project ref as the origin when given", () => {
+      process.env.TRIGGERDEV_SECRET_KEY = "tr_dev_test";
+      process.env.TRIGGERDEV_PROJECT_REF = "proj_abc";
+
+      const cfg = loadConfig();
+      expect(cfg.origin).toBe("proj_abc");
+    });
+
+    it("falls back to a label when no Trigger.dev project ref is given", () => {
+      process.env.TRIGGERDEV_SECRET_KEY = "tr_dev_test";
+      const cfg = loadConfig();
+      expect(cfg.origin).toBe("Trigger.dev");
     });
   });
 });

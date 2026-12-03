@@ -1,6 +1,6 @@
-import { Command } from "commander";
-import { vi } from "vitest";
 import type { PromptFlowClient } from "@promptflow/core";
+import type { Command } from "commander";
+import { vi } from "vitest";
 
 export const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 

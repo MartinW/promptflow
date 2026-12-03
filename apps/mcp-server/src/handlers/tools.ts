@@ -245,9 +245,14 @@ function createPromptTool(cache: PromptCache, client: PromptFlowClient): ToolDef
     inputSchema: {
       type: "object",
       properties: {
-        name: { type: "string", description: "Prompt name (may include path segments, e.g. meditation/morning)" },
+        name: {
+          type: "string",
+          description: "Prompt name (may include path segments, e.g. meditation/morning)",
+        },
         type: { type: "string", enum: ["text", "chat"] },
-        prompt: { description: "String body for text prompts; array of {role, content} for chat prompts." },
+        prompt: {
+          description: "String body for text prompts; array of {role, content} for chat prompts.",
+        },
         tags: { type: "array", items: { type: "string" } },
         commit_message: { type: "string" },
         promote: { type: "boolean", description: "Apply the production label to this version." },
@@ -320,9 +325,7 @@ function diffPromptsTool(cache: PromptCache): ToolDef {
 
       const changes = diffLines(a.prompt, b.prompt).map((part) => ({
         type: part.added ? "added" : part.removed ? "removed" : "unchanged",
-        lines: part.value
-          .split("\n")
-          .filter((l, i, arr) => !(i === arr.length - 1 && l === "")),
+        lines: part.value.split("\n").filter((l, i, arr) => !(i === arr.length - 1 && l === "")),
       }));
 
       return jsonResult({ name, v1, v2, changes });

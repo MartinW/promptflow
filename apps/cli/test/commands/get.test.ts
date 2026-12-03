@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getClientOrExit } from "../../src/client";
 import { getCommand } from "../../src/commands/get";
-import { CHAT_PROMPT, TEXT_PROMPT, captureOutput, makeMockClient, resetCmd } from "../helpers";
+import { CHAT_PROMPT, captureOutput, makeMockClient, resetCmd, TEXT_PROMPT } from "../helpers";
 
 vi.mock("../../src/client", () => ({
   getClientOrExit: vi.fn(),

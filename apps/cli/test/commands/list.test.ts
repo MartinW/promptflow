@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getClientOrExit } from "../../src/client";
 import { listCommand } from "../../src/commands/list";
-import { PROMPT_LIST, captureOutput, makeMockClient, resetCmd } from "../helpers";
+import { captureOutput, makeMockClient, PROMPT_LIST, resetCmd } from "../helpers";
 
 vi.mock("../../src/client", () => ({
   getClientOrExit: vi.fn(),
@@ -17,7 +17,16 @@ describe("prompts list", () => {
     client = makeMockClient();
     vi.mocked(getClientOrExit).mockReturnValue({
       client: client as never,
-      host: "https://example.test",
+      kind: "langfuse",
+      origin: "https://example.test",
+      capabilities: {
+        createPrompt: true,
+        deletePrompt: true,
+        observations: true,
+        tags: true,
+        chatPrompts: true,
+        labels: true,
+      },
     });
     out = captureOutput();
     vi.spyOn(process, "exit").mockImplementation(() => {

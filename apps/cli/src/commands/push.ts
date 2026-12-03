@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { CreatePromptInput, Prompt } from "@promptflow/core";
 import { Command } from "commander";
 import kleur from "kleur";
-import { getClientOrExit } from "../client";
+import { getClientOrExit, requireCapabilityOrExit } from "../client";
 
 export const pushCommand = new Command("push")
   .description("Create a new prompt version from a JSON file")
@@ -11,7 +11,8 @@ export const pushCommand = new Command("push")
   .option("--commit <message>", "Commit message for this version")
   .option("--promote", "Apply the production label to the new version")
   .action(async (file: string, opts: { name?: string; commit?: string; promote?: boolean }) => {
-    const { client } = getClientOrExit();
+    const { client, kind, capabilities } = getClientOrExit();
+    requireCapabilityOrExit(capabilities, "createPrompt", kind, "creating prompts over the API");
     const raw = readFileSync(file, "utf8");
     const parsed = JSON.parse(raw) as Partial<Prompt>;
 

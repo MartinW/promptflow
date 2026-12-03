@@ -434,3 +434,34 @@ Every backend must map SDK errors through `wrapError` so callers can branch on
 `err.kind`. This isn't cosmetic: the prompt detail page calls `notFound()` for
 `"not_found"`, so an unwrapped error turns a missing prompt into a generic
 "couldn't load" page with HTTP 200 instead of a 404.
+
+## Using Trigger.dev from the CLI and MCP server
+
+Both resolve a backend the same way the web app does: Trigger.dev when
+`TRIGGERDEV_SECRET_KEY` is set, otherwise Langfuse.
+
+```bash
+# CLI
+TRIGGERDEV_SECRET_KEY=tr_dev_... promptflow prompts list
+promptflow auth --triggerdev-key tr_dev_...   # or persist it to ~/.promptflow/config.json
+
+# MCP server
+TRIGGERDEV_SECRET_KEY=tr_dev_... promptflow-mcp
+```
+
+`TRIGGERDEV_PROJECT_REF` is optional and display-only — it's what the CLI and
+MCP report as the origin, and what the web app shows as the project name.
+
+Where a backend can't do something, both surfaces say so up front rather than
+failing mid-run:
+
+- `promptflow prompts push` exits immediately on Trigger.dev, because creating
+  a prompt over the API is impossible — it prints the `prompts.define()`
+  explanation instead of a 404 from somewhere deeper.
+- `promptflow prompts list --tag ...` warns that Trigger.dev prompts carry no
+  tags, so the filter will match nothing. Same for the MCP server's
+  `PROMPTFLOW_TAG_FILTER`, which would otherwise expose zero prompts and look
+  like a broken server.
+
+This is `capabilitiesOf()` doing its job: the gap is declared, so each surface
+can explain it.

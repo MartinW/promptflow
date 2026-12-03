@@ -37,9 +37,13 @@ describe("CLI smoke", () => {
     const ORIGINAL_ENV = { ...process.env };
 
     beforeEach(() => {
-      // Wipe Langfuse-related env so the test isn't affected by the dev shell.
+      // Wipe backend env so the test isn't affected by the dev shell.
       for (const key of Object.keys(process.env)) {
-        if (key.startsWith("LANGFUSE_") || key === "OPENROUTER_API_KEY") {
+        if (
+          key.startsWith("LANGFUSE_") ||
+          key.startsWith("TRIGGERDEV_") ||
+          key === "OPENROUTER_API_KEY"
+        ) {
           delete process.env[key];
         }
       }
@@ -50,7 +54,11 @@ describe("CLI smoke", () => {
 
     afterEach(() => {
       for (const key of Object.keys(process.env)) {
-        if (key.startsWith("LANGFUSE_") || key === "OPENROUTER_API_KEY") {
+        if (
+          key.startsWith("LANGFUSE_") ||
+          key.startsWith("TRIGGERDEV_") ||
+          key === "OPENROUTER_API_KEY"
+        ) {
           delete process.env[key];
         }
       }
@@ -66,7 +74,12 @@ describe("CLI smoke", () => {
       const result = resolveCreds();
       expect(result.ok).toBe(true);
       if (result.ok) {
-        expect(result.creds.host).toBe("https://example.test");
+        expect(result.creds.kind).toBe("langfuse");
+        expect(result.creds.backend).toMatchObject({
+          kind: "langfuse",
+          host: "https://example.test",
+        });
+        expect(result.creds.origin).toBe("https://example.test");
       }
     });
 
@@ -85,7 +98,43 @@ describe("CLI smoke", () => {
       const result = resolveCreds();
       expect(result.ok).toBe(true);
       if (result.ok) {
-        expect(result.creds.host).toBe("https://cloud.langfuse.com");
+        expect(result.creds.backend).toMatchObject({
+          kind: "langfuse",
+          host: "https://cloud.langfuse.com",
+        });
+      }
+    });
+
+    it("selects Trigger.dev when its key is set, over Langfuse", () => {
+      process.env.LANGFUSE_PUBLIC_KEY = "pk-test";
+      process.env.LANGFUSE_SECRET_KEY = "sk-test";
+      process.env.TRIGGERDEV_SECRET_KEY = "tr_dev_test";
+
+      const result = resolveCreds();
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.creds.kind).toBe("triggerdev");
+        expect(result.creds.backend).toMatchObject({
+          kind: "triggerdev",
+          secretKey: "tr_dev_test",
+        });
+      }
+    });
+
+    it("uses the Trigger.dev project ref as origin when given", () => {
+      process.env.TRIGGERDEV_SECRET_KEY = "tr_dev_test";
+      process.env.TRIGGERDEV_PROJECT_REF = "proj_abc";
+
+      const result = resolveCreds();
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(result.creds.origin).toBe("proj_abc");
+    });
+
+    it("offers Trigger.dev as an alternative when nothing is configured", () => {
+      const result = resolveCreds();
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.missing.join(" ")).toContain("TRIGGERDEV_SECRET_KEY");
       }
     });
   });
