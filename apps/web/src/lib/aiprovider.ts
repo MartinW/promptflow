@@ -1,9 +1,9 @@
 import "server-only";
 import type { Prompt } from "@promptflow/core";
+import { promptRunTag } from "@promptflow/core/backends";
 import { configure, runs, tasks } from "@trigger.dev/sdk";
 import { gateway, type ModelMessage, streamText } from "ai";
 import { langfuseSpanProcessor } from "@/instrumentation";
-import { promptRunTag } from "@/lib/triggerdev-runs";
 
 export type Provider = "triggerdev" | "vercel" | "openrouter";
 

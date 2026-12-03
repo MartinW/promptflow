@@ -1,4 +1,4 @@
-import type { PromptObservation } from "@promptflow/core";
+import type { PromptObservation } from "../types";
 
 /**
  * Mapping Trigger.dev runs onto PromptFlow's call history.

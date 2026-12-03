@@ -296,10 +296,12 @@ table drives which controls the UI offers.
 | --- | --- |
 | `src/lib/backend.ts` | backend selection + capability flags |
 | `src/lib/backend-status.ts` | backend-agnostic health probe for the header |
-| `src/lib/triggerdev-client.ts` | `PromptFlowClient` over the Trigger.dev API |
+| `packages/core/src/backends/client.ts` | the backend-neutral `PromptFlowClient` interface |
+| `packages/core/src/backends/index.ts` | neutral factory + per-backend capabilities |
+| `packages/core/src/backends/triggerdev.ts` | `PromptFlowClient` over the Trigger.dev API |
 | `src/lib/triggerdev-codegen.ts` | generates `prompts.define()` source (pure) |
 | `src/lib/triggerdev-orphans.ts` | registry vs. source-tree comparison |
-| `src/lib/triggerdev-runs.ts` | run tag convention + run→call-history mapping |
+| `packages/core/src/backends/triggerdev-runs.ts` | run tag convention + run→call-history mapping |
 | `src/app/api/prompts/triggerdev/route.ts` | POST creates, DELETE removes (codegen) |
 | `src/trigger/playground-generate.ts` | the task the Playground dispatches to |
 
@@ -377,3 +379,58 @@ Keep the "Verified" / "Unverified" split honest; several entries here exist
 precisely because the official docs say otherwise, so an unmarked guess is
 worse than no entry. If you confirm or refute something in Unverified, move it
 and say how you tested.
+
+## Architecture: the backends are peers
+
+Both backends live in `packages/core/src/backends` behind one interface, so
+neither is privileged and the CLI and MCP server can reach either:
+
+```
+packages/core/src/backends/
+  client.ts           the neutral PromptFlowClient interface (pure types)
+  index.ts            createPromptBackend() + capabilitiesOf()
+  langfuse.ts         createLangfuseClient
+  triggerdev.ts       createTriggerDevClient
+  triggerdev-runs.ts  run tag + call-history mapping
+```
+
+Build a client with `createPromptBackend({ kind, ... })` rather than a
+per-backend factory, so callers stay backend-agnostic.
+
+### Capabilities are declared, not discovered
+
+The backends genuinely differ, so the interface alone isn't enough — a caller
+needs to know what will work *before* offering it. `capabilitiesOf(kind)`
+reports the backend's inherent API limits, and a consumer may narrow or widen
+them for its own reasons: the web app re-enables Trigger.dev create/delete
+because it can generate source files, but only in development where it has a
+writable filesystem. Methods a backend can't support throw a `PromptFlowError`
+rather than failing silently.
+
+### Backends are NOT exported from the core barrel
+
+This one bites. Importing them from `@promptflow/core` pulls the Langfuse and
+Trigger.dev SDKs into the root barrel, and both are Node-only — so a **client**
+component importing a pure helper like `extractVariables` from core would drag
+`@trigger.dev/sdk` into the browser bundle and fail the build:
+
+```
+Client Component SSR:
+  @trigger.dev/core/.../sdkScope/storage-node.js
+  packages/core/src/backends/triggerdev.ts
+  packages/core/src/index.ts
+  apps/web/src/lib/triggerdev-codegen.ts
+  apps/web/src/app/prompts/new/triggerdev-form.tsx   -> 500
+```
+
+So backends live behind a subpath: `@promptflow/core/backends`. The root barrel
+stays dependency-free, exporting only pure helpers, types, and the
+`PromptFlowClient` interface (a type, so no runtime cost). `createClient` is
+kept there as a deprecated alias for `createLangfuseClient`.
+
+### Error wrapping is part of the contract
+
+Every backend must map SDK errors through `wrapError` so callers can branch on
+`err.kind`. This isn't cosmetic: the prompt detail page calls `notFound()` for
+`"not_found"`, so an unwrapped error turns a missing prompt into a generic
+"couldn't load" page with HTTP 200 instead of a 404.

@@ -1,4 +1,4 @@
-import { createClient, type PromptFlowClient } from "@promptflow/core";
+import { createClient, type PromptFlowClient } from "@promptflow/core/backends";
 import kleur from "kleur";
 import { resolveCreds } from "./config";
 

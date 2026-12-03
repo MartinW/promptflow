@@ -1,6 +1,6 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { createClient } from "@promptflow/core";
+import { createClient } from "@promptflow/core/backends";
 import { PromptCache } from "./cache";
 import { loadConfig } from "./config";
 import { registerPromptHandlers } from "./handlers/prompts";

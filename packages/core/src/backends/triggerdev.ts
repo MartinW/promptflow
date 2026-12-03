@@ -1,22 +1,16 @@
-import "server-only";
-import {
-  type CreatePromptInput,
-  type ListPromptsFilter,
-  matchesFilter,
-  type Prompt,
-  type PromptFlowClient,
-  PromptFlowError,
-  type PromptMeta,
-  type PromptObservation,
-  type TextPrompt,
-  wrapError,
-} from "@promptflow/core";
 import { configure, prompts, runs } from "@trigger.dev/sdk";
-import {
-  promptRunTag,
-  runsToObservations,
-  type TriggerDevRunListItem,
-} from "@/lib/triggerdev-runs";
+import { PromptFlowError, wrapError } from "../errors";
+import { matchesFilter } from "../tags";
+import type {
+  CreatePromptInput,
+  ListPromptsFilter,
+  Prompt,
+  PromptMeta,
+  PromptObservation,
+  TextPrompt,
+} from "../types";
+import type { PromptFlowClient } from "./client";
+import { promptRunTag, runsToObservations, type TriggerDevRunListItem } from "./triggerdev-runs";
 
 /**
  * PromptFlowClient backed by Trigger.dev's prompt management API.
@@ -87,13 +81,13 @@ async function listVersions(slug: string): Promise<TriggerDevVersion[]> {
   return (res.data ?? []) as unknown as TriggerDevVersion[];
 }
 
-export interface TriggerDevClientConfig {
+export interface TriggerDevConfig {
   secretKey: string;
   /** Optional project ref, shown in the UI when present. */
   projectRef?: string;
 }
 
-export function createTriggerDevClient(config: TriggerDevClientConfig): PromptFlowClient {
+export function createTriggerDevClient(config: TriggerDevConfig): PromptFlowClient {
   // The SDK reads TRIGGER_SECRET_KEY from env by hardcoded name; PromptFlow
   // uses TRIGGERDEV_SECRET_KEY, so pass the key explicitly.
   configure({ secretKey: config.secretKey });
