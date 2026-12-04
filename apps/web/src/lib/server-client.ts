@@ -1,5 +1,9 @@
 import "server-only";
-import { type BackendKind, createPromptBackend, type PromptFlowClient } from "@promptflow/core/backends";
+import {
+  type BackendKind,
+  createPromptBackend,
+  type PromptFlowClient,
+} from "@promptflow/core/backends";
 import { activeBackend, isLangfuseConfigured as langfuseConfigured } from "@/lib/backend";
 
 /**
@@ -15,7 +19,7 @@ export function getServerClient(): PromptFlowClient {
   const backend = activeBackend();
   if (!backend) {
     throw new Error(
-      "No prompt backend configured: set TRIGGERDEV_SECRET_KEY, or LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY",
+      "No prompt backend configured: set TRIGGERDEV_SECRET_KEY, or POSTHOG_PERSONAL_API_KEY + POSTHOG_PROJECT_ID + POSTHOG_HOST, or LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY",
     );
   }
 
@@ -40,6 +44,18 @@ function configFor(backend: BackendKind) {
     };
   }
 
+  if (backend === "posthog") {
+    const apiKey = process.env.POSTHOG_PERSONAL_API_KEY;
+    const projectId = process.env.POSTHOG_PROJECT_ID;
+    const host = process.env.POSTHOG_HOST;
+    if (!apiKey || !projectId || !host) {
+      throw new Error(
+        "PostHog not configured: set POSTHOG_PERSONAL_API_KEY, POSTHOG_PROJECT_ID and POSTHOG_HOST",
+      );
+    }
+    return { kind: "posthog" as const, apiKey, projectId, host };
+  }
+
   const publicKey = process.env.LANGFUSE_PUBLIC_KEY;
   const secretKey = process.env.LANGFUSE_SECRET_KEY;
   if (!publicKey || !secretKey) {
@@ -54,7 +70,7 @@ function configFor(backend: BackendKind) {
   };
 }
 
-/** True when any prompt backend is configured (Trigger.dev or Langfuse). */
+/** True when any prompt backend is configured. */
 export function isBackendConfigured(): boolean {
   return activeBackend() !== null;
 }

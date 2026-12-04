@@ -59,6 +59,13 @@ export function requireCapabilityOrExit(
       ),
     );
   }
+  if (kind === "posthog") {
+    console.error(
+      kleur.dim(
+        "PostHog prompts are text-only, carry no tags, and are archived rather than deleted.",
+      ),
+    );
+  }
   process.exit(1);
 }
 

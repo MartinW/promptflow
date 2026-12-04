@@ -20,17 +20,29 @@ export function DeleteDialog({
   name,
   versionCount,
   hasProductionLabel,
+  verb,
+  backendName,
 }: {
   name: string;
   versionCount: number;
   hasProductionLabel: boolean;
+  /**
+   * "Delete" or "Archive" — whichever the active backend actually performs.
+   * PostHog has no delete endpoint, so calling its archive "Delete" would
+   * promise something irreversible that isn't.
+   */
+  verb: "Delete" | "Archive";
+  backendName: string;
 }) {
   const [open, setOpen] = useState(false);
   const [confirmText, setConfirmText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const requiresTyping = hasProductionLabel;
+  const archiving = verb === "Archive";
+  // An archive is restorable, so the type-the-name gate is reserved for the
+  // irreversible case. A live production prompt still gets the warning.
+  const requiresTyping = hasProductionLabel && !archiving;
   const typedMatches = confirmText === name;
   const canSubmit = !pending && (!requiresTyping || typedMatches);
 
@@ -46,9 +58,9 @@ export function DeleteDialog({
       const result = await deletePromptAction(fd);
       // The action redirects on success, so we only see a return value on failure.
       if (result?.ok === false) {
-        setError(result.error ?? "Delete failed");
-        toast.error("Couldn't delete prompt", {
-          description: result.error ?? "Try again or check the Langfuse UI",
+        setError(result.error ?? `${verb} failed`);
+        toast.error(`Couldn't ${verb.toLowerCase()} prompt`, {
+          description: result.error ?? `Try again or check the ${backendName} UI`,
         });
       }
     });
@@ -64,15 +76,17 @@ export function DeleteDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger render={<Button variant="destructive" />}>Delete</DialogTrigger>
+      <DialogTrigger render={<Button variant="destructive" />}>{verb}</DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>Delete prompt</DialogTitle>
+            <DialogTitle>{verb} prompt</DialogTitle>
             <DialogDescription>
               {hasProductionLabel
-                ? "This prompt is live in production. Deleting it will break any consumer that fetches it by name."
-                : `Removes all ${versionCount} version${versionCount === 1 ? "" : "s"} from Langfuse. This can't be undone.`}
+                ? `This prompt is live in production. ${archiving ? "Archiving" : "Deleting"} it will break any consumer that fetches it by name.`
+                : archiving
+                  ? `Hides the prompt in ${backendName} and blocks fetches by name. It stays visible under "Show archived" and can be restored.`
+                  : `Removes all ${versionCount} version${versionCount === 1 ? "" : "s"} from ${backendName}. This can't be undone.`}
             </DialogDescription>
           </DialogHeader>
 
@@ -88,7 +102,7 @@ export function DeleteDialog({
                   <p className="font-medium">Production prompt</p>
                   <p className="mt-1 text-red-700/80 dark:text-red-400/80">
                     Make sure all consumers have stopped fetching this name before continuing.
-                    Existing traces in Langfuse may lose their prompt link.
+                    Existing traces in {backendName} may lose their prompt link.
                   </p>
                 </div>
 
@@ -123,7 +137,13 @@ export function DeleteDialog({
               Cancel
             </DialogClose>
             <Button type="submit" variant="destructive" disabled={!canSubmit}>
-              {pending ? "Deleting..." : `Delete ${versionCount > 1 ? "all versions" : "prompt"}`}
+              {pending
+                ? archiving
+                  ? "Archiving..."
+                  : "Deleting..."
+                : archiving
+                  ? "Archive prompt"
+                  : `Delete ${versionCount > 1 ? "all versions" : "prompt"}`}
             </Button>
           </DialogFooter>
         </form>

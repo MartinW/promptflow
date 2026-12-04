@@ -1,3 +1,4 @@
+import { capabilitiesOf } from "@promptflow/core/backends";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getClientOrExit } from "../../src/client";
 import { pushCommand } from "../../src/commands/push";
@@ -30,14 +31,10 @@ describe("prompts push", () => {
       client: client as never,
       kind: "langfuse",
       origin: "https://example.test",
-      capabilities: {
-        createPrompt: true,
-        deletePrompt: true,
-        observations: true,
-        tags: true,
-        chatPrompts: true,
-        labels: true,
-      },
+      // Pull the real Langfuse row rather than restating it: a hand-written
+      // literal drifts every time a capability is added, and silently, since
+      // test files are outside tsconfig's include.
+      capabilities: capabilitiesOf("langfuse"),
     });
     out = captureOutput();
     vi.spyOn(process, "exit").mockImplementation(() => {

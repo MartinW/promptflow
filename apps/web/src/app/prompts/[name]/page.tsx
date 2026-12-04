@@ -12,7 +12,14 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { activeBackend, type Backend, backendLabel, capabilitiesFor } from "@/lib/backend";
+import {
+  activeBackend,
+  type Backend,
+  backendLabel,
+  capabilitiesFor,
+  deleteVerb,
+  POSTHOG_ARCHIVE_REASON,
+} from "@/lib/backend";
 import { getServerClient } from "@/lib/server-client";
 import { declaredPromptIds, isOrphan } from "@/lib/triggerdev-orphans";
 import { DeleteDialog } from "./delete-dialog";
@@ -104,7 +111,8 @@ export default async function PromptDetailPage({
             >
               Edit
             </Link>
-            {/* Rename forks via createPrompt + deletePrompt, so it needs both. */}
+            {/* Rename forks via createPrompt + deletePrompt, so it needs both.
+                Archive counts: PostHog frees the old name once archived. */}
             {capabilities.createPrompt && capabilities.deletePrompt && (
               <RenameDialog
                 currentName={name}
@@ -237,16 +245,26 @@ export default async function PromptDetailPage({
             ) : (
               <>
                 <div>
-                  <p className="text-sm font-medium">Delete this prompt</p>
+                  <p className="text-sm font-medium">
+                    {capabilities.deletePrompt === "archive" ? "Archive" : "Delete"} this prompt
+                  </p>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Removes all {versions.length} version{versions.length === 1 ? "" : "s"} from{" "}
-                    {backendLabel(backend)}. Can't be undone.
+                    {capabilities.deletePrompt === "archive" ? (
+                      POSTHOG_ARCHIVE_REASON
+                    ) : (
+                      <>
+                        Removes all {versions.length} version{versions.length === 1 ? "" : "s"} from{" "}
+                        {backendLabel(backend)}. Can't be undone.
+                      </>
+                    )}
                   </p>
                 </div>
                 <DeleteDialog
                   name={name}
                   versionCount={versions.length}
                   hasProductionLabel={hasProductionLabel}
+                  verb={deleteVerb(capabilities.deletePrompt) ?? "Delete"}
+                  backendName={backendLabel(backend)}
                 />
               </>
             )}

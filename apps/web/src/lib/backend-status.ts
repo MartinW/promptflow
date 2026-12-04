@@ -17,7 +17,11 @@ export async function checkBackend(): Promise<BackendStatus> {
   if (!backend) {
     return {
       kind: "unconfigured",
-      missing: ["TRIGGERDEV_SECRET_KEY", "or LANGFUSE_PUBLIC_KEY + LANGFUSE_SECRET_KEY"],
+      missing: [
+        "TRIGGERDEV_SECRET_KEY",
+        "or POSTHOG_PERSONAL_API_KEY + POSTHOG_PROJECT_ID + POSTHOG_HOST",
+        "or LANGFUSE_PUBLIC_KEY + LANGFUSE_SECRET_KEY",
+      ],
     };
   }
 

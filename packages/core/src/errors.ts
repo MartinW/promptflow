@@ -86,7 +86,14 @@ export function wrapError(err: unknown): PromptFlowError {
   return new PromptFlowError("unknown", message, { cause: err, status });
 }
 
-function mapStatusToKind(status: number): PromptFlowErrorKind {
+/**
+ * Classify an HTTP status.
+ *
+ * Exported because a backend that returns a better message than we could
+ * invent — PostHog's `detail` field, for instance — wants our classification
+ * without `wrapError` replacing the text with a generic one.
+ */
+export function mapStatusToKind(status: number): PromptFlowErrorKind {
   if (status === 401 || status === 403) return "auth";
   if (status === 404) return "not_found";
   if (status === 429) return "rate_limit";

@@ -10,7 +10,7 @@ export interface ServerConfig {
   /** Ready to hand to `createPromptBackend`. */
   backend: BackendConfig;
   backendKind: BackendKind;
-  /** Where prompts live, for logging — a host, or a Trigger.dev project ref. */
+  /** Where prompts live, for logging — a host, or a project ref/id. */
   origin: string;
   /** Comma-separated AND filter; only prompts matching every tag are exposed. */
   tagFilter: string | undefined;
@@ -33,7 +33,9 @@ export function loadConfig(): ServerConfig {
     logLevel: (process.env.PROMPTFLOW_LOG_LEVEL ?? "warn") as ServerConfig["logLevel"],
   };
 
-  // Trigger.dev wins when its key is present, matching the web app and CLI.
+  // Most-specific-first, matching the web app and CLI: a Trigger.dev or
+  // PostHog key is only set to use that backend, while Langfuse keys may be
+  // present for tracing alone.
   const triggerdevSecretKey = process.env.TRIGGERDEV_SECRET_KEY;
   if (triggerdevSecretKey) {
     const projectRef = process.env.TRIGGERDEV_PROJECT_REF;
@@ -45,11 +47,29 @@ export function loadConfig(): ServerConfig {
     };
   }
 
+  const posthogApiKey = process.env.POSTHOG_PERSONAL_API_KEY;
+  const posthogProjectId = process.env.POSTHOG_PROJECT_ID;
+  const posthogHost = process.env.POSTHOG_HOST;
+  // All three required — PostHog Cloud is region-split, no safe default host.
+  if (posthogApiKey && posthogProjectId && posthogHost) {
+    return {
+      ...common,
+      backendKind: "posthog",
+      backend: {
+        kind: "posthog",
+        apiKey: posthogApiKey,
+        projectId: posthogProjectId,
+        host: posthogHost,
+      },
+      origin: `${posthogHost} (project ${posthogProjectId})`,
+    };
+  }
+
   const publicKey = process.env.LANGFUSE_PUBLIC_KEY;
   const secretKey = process.env.LANGFUSE_SECRET_KEY;
   if (!publicKey || !secretKey) {
     process.stderr.write(
-      "promptflow-mcp: set TRIGGERDEV_SECRET_KEY, or LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY.\n",
+      "promptflow-mcp: set TRIGGERDEV_SECRET_KEY, or POSTHOG_PERSONAL_API_KEY + POSTHOG_PROJECT_ID + POSTHOG_HOST, or LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY.\n",
     );
     process.exit(1);
   }
