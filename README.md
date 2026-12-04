@@ -4,7 +4,7 @@ A better UI for [Langfuse](https://langfuse.com) prompt management. Open core.
 
 PromptFlow is a frontend for the prompt-management half of Langfuse, with the UX bent toward authoring and iteration: tag-first organisation and an integrated playground.
 
-Langfuse is the storage layer; PromptFlow is the editor. The same prompts get consumed by separate iOS apps (different repos) to demonstrate remote prompt management for production apps.
+A prompt backend is the storage layer; PromptFlow is the editor. **Three are supported — Langfuse, PostHog and Trigger.dev — one per deployment, selected by env vars.** They are not equivalent, so the UI adapts to what each can actually do (see [Prompt backends](#prompt-backends)). The same prompts get consumed by separate iOS apps (different repos) to demonstrate remote prompt management for production apps.
 
 > 🚧 In active development. Web app + CLI + MCP server + first iOS consumer (Cadence) are live.
 
@@ -69,9 +69,14 @@ Bring your own keys. Set in `apps/web/.env.local`:
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `LANGFUSE_PUBLIC_KEY` | yes | Langfuse project public key |
-| `LANGFUSE_SECRET_KEY` | yes | Langfuse project secret key (write access) |
-| `LANGFUSE_HOST` | no | Defaults to `https://cloud.langfuse.com` |
+| `LANGFUSE_PUBLIC_KEY` | one backend required | Langfuse project public key |
+| `LANGFUSE_SECRET_KEY` | one backend required | Langfuse project secret key (write access) |
+| `LANGFUSE_HOST` | no | Defaults to `https://cloud.langfuse.com`. `LANGFUSE_BASE_URL` is also accepted. |
+| `POSTHOG_PERSONAL_API_KEY` | one backend required | PostHog API key (`phx_…` or `phs_…`). See the scope table in [docs/posthog.md](docs/posthog.md). |
+| `POSTHOG_PROJECT_ID` | with PostHog | Numeric project id from the dashboard URL |
+| `POSTHOG_HOST` | with PostHog | **No default.** PostHog Cloud is region-split (`us`/`eu`), so defaulting would query the wrong region and report an empty project rather than an error. Use an app host, not an ingestion host. |
+| `TRIGGERDEV_SECRET_KEY` | one backend required | Trigger.dev secret key. Runtime-only — it cannot register code. |
+| `TRIGGERDEV_PROJECT_REF` | no | Display only, shown as the project name |
 | `OPENROUTER_API_KEY` | optional | Required for Playground streaming |
 | `AI_GATEWAY_API_KEY` | optional | Experimental: when set, the Playground streams via Vercel AI SDK + AI Gateway instead of OpenRouter (takes priority if both are set). Sends AI SDK telemetry to Langfuse via the `@langfuse/otel` span processor. |
 | `AUTH_SECRET` | optional | Enables Google sign-in when all three `AUTH_*` vars are set. Generate with `bunx auth secret`. |
@@ -80,6 +85,32 @@ Bring your own keys. Set in `apps/web/.env.local`:
 | `AUTH_ALLOWED_EMAIL_DOMAINS` | optional | Comma-separated domain allowlist. Only relevant when auth is enabled. Blank = no domain restriction. If both `EMAILS` and `DOMAINS` are blank, any Google account can sign in. |
 
 If any keys are missing, the app renders graceful "not configured" states instead of crashing.
+
+## Prompt backends
+
+Pick one. Selection is most-specific-first: `TRIGGERDEV_SECRET_KEY` wins, then
+PostHog, then Langfuse. Langfuse is last because its keys may already be set for
+tracing alone, whereas the other two are only ever set to serve prompts.
+
+The three genuinely differ, so capabilities are **declared, not discovered** —
+the UI disables a control rather than letting you find the gap by hitting an
+error (`packages/core/src/backends/index.ts`).
+
+| | Langfuse | PostHog | Trigger.dev |
+|---|---|---|---|
+| Create a prompt | yes | yes | **no** — code + deploy |
+| Remove a prompt | delete | **archive** (restorable) | **neither** |
+| Edit durably | yes | yes | **override only**, lost on deploy |
+| Tags | yes | **no** | **no** |
+| Chat prompts | yes | **no** — text only | **no** |
+| Labels (`production`) | yes | yes | **no** — not user-assignable |
+| Call history | yes | yes, needs `query:read` | rebuilt from tagged runs |
+| Resolves references itself | no | **yes**, server-side | no |
+
+Deep dives, including the platform behaviours we measured that contradict the
+vendors' own docs: **[docs/posthog.md](docs/posthog.md)** and
+**[docs/trigger-dev.md](docs/trigger-dev.md)**. Both keep a Verified/Unverified
+split — please don't promote an entry without testing it.
 
 ## Authentication
 

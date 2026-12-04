@@ -11,15 +11,69 @@ cp apps/web/.env.example apps/web/.env.local
 
 If a required key is missing, the app renders a graceful "not configured" state rather than crashing.
 
-## Langfuse
+## Prompt backend
+
+Configure **one**. Selection is most-specific-first: `TRIGGERDEV_SECRET_KEY`
+wins, then PostHog, then Langfuse. Langfuse is last because its keys may already
+be set for tracing alone, whereas the other two are only ever set to serve
+prompts.
+
+The three are not equivalent, and PromptFlow disables what a backend cannot do
+rather than failing at the point of use:
+
+| | Langfuse | PostHog | Trigger.dev |
+|---|---|---|---|
+| Create a prompt | Yes | Yes | **No** — code + deploy |
+| Remove a prompt | Delete | **Archive** (restorable) | **Neither** |
+| Edit durably | Yes | Yes | **Override only**, lost on deploy |
+| Tags | Yes | **No** | **No** |
+| Chat prompts | Yes | **No** — text only | **No** |
+| Labels (`production`) | Yes | Yes | **No** |
+| Call history | Yes | Yes, needs `query:read` | Rebuilt from tagged runs |
+
+### Langfuse
 
 | Variable | Required | Description |
 |---|---|---|
 | `LANGFUSE_PUBLIC_KEY` | Yes | Your Langfuse project public key (`pk-lf-…`) |
 | `LANGFUSE_SECRET_KEY` | Yes | Your Langfuse project secret key (`sk-lf-…`) |
-| `LANGFUSE_HOST` | No | Defaults to `https://cloud.langfuse.com`. Override for self-hosted Langfuse. |
+| `LANGFUSE_HOST` | No | Defaults to `https://cloud.langfuse.com`. Override for self-hosted Langfuse. `LANGFUSE_BASE_URL` is also accepted. |
 
 Find your keys in the Langfuse project settings under **API Keys**.
+
+### PostHog
+
+| Variable | Required | Description |
+|---|---|---|
+| `POSTHOG_PERSONAL_API_KEY` | Yes | Personal (`phx_…`) or project secret (`phs_…`) key |
+| `POSTHOG_PROJECT_ID` | Yes | Numeric project id, as it appears in the dashboard URL |
+| `POSTHOG_HOST` | Yes | **No default.** PostHog Cloud is region-split, so defaulting would query the wrong region and report an empty project rather than an error. |
+
+Use an **app** host (`https://us.posthog.com`, `https://eu.posthog.com`), not an
+ingestion host (`us.i.posthog.com`) — ingestion hosts accept events but do not
+serve the prompt API.
+
+PostHog keys are scoped per capability, unlike a Langfuse keypair:
+
+| Scope | Needed for |
+|---|---|
+| `llm_prompt:read` | Browsing and reading prompts — **required** |
+| `llm_prompt:write` | Creating prompts, publishing versions, setting labels |
+| `query:read` | Prompt call history (optional; the section is empty without it) |
+| `project:read` | Showing the project name in the header (optional) |
+
+### Trigger.dev
+
+| Variable | Required | Description |
+|---|---|---|
+| `TRIGGERDEV_SECRET_KEY` | Yes | Secret key for one project and environment. Runtime-only: it can read prompts and trigger runs, and nothing else. |
+| `TRIGGERDEV_PROJECT_REF` | No | Display only — shown as the project name |
+
+Registering code needs a personal access token, which deliberately does **not**
+belong in this file: it is account-scoped and can deploy to any project,
+whereas the secret key is one project and read/trigger only. Use
+`npx trigger.dev@latest login` locally, or `TRIGGER_ACCESS_TOKEN` as a CI
+secret.
 
 ## Playground
 

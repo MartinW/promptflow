@@ -7,7 +7,7 @@ description: Run the PromptFlow web app locally in under five minutes.
 
 - [Bun](https://bun.sh) ≥ 1.1
 - Node ≥ 20
-- A [Langfuse](https://langfuse.com) project (free tier works)
+- A prompt backend: a [Langfuse](https://langfuse.com) project (free tier works), a [PostHog](https://posthog.com) project, or a [Trigger.dev](https://trigger.dev) project
 
 ## 1. Clone and install
 
@@ -23,7 +23,7 @@ bun install
 cp apps/web/.env.example apps/web/.env.local
 ```
 
-Open `apps/web/.env.local` and fill in your Langfuse keys at minimum:
+Open `apps/web/.env.local` and fill in one backend's keys at minimum. Langfuse is the simplest starting point:
 
 ```bash
 LANGFUSE_PUBLIC_KEY=pk-lf-...
@@ -45,7 +45,7 @@ bun run dev
 The web app starts at **http://localhost:3003**. No sign-in is required by default — the app is open to anyone who can reach the URL.
 
 :::warning
-If you expose this on a public URL without configuring authentication, anyone who finds it can read your Langfuse prompts and consume your OpenRouter quota. See [Authentication](/web/authentication) to gate access.
+If you expose this on a public URL without configuring authentication, anyone who finds it can read your prompts and consume your OpenRouter quota. See [Authentication](/web/authentication) to gate access.
 :::
 
 ## Next steps

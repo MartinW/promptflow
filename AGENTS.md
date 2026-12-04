@@ -85,18 +85,42 @@ promptflow/
 ## Key Concepts
 
 ### Prompt Backends
-The web app's prompt storage is env-selected: **Trigger.dev** when
-`TRIGGERDEV_SECRET_KEY` is set, otherwise **Langfuse**. A per-backend
-capability table (`apps/web/src/lib/backend.ts`) drives which controls the UI
-offers, because the two are not equivalent — Trigger.dev prompts are code
-artifacts declared with `prompts.define()`, so they cannot be created or
-deleted through its API.
+The web app's prompt storage is env-selected, most-specific-first:
+**Trigger.dev** when `TRIGGERDEV_SECRET_KEY` is set, then **PostHog** when
+`POSTHOG_PERSONAL_API_KEY` + `POSTHOG_PROJECT_ID` + `POSTHOG_HOST` are all set,
+otherwise **Langfuse**. Langfuse is last because its keys may be present for
+tracing alone, whereas the other two are only ever set to serve prompts.
 
-Read **[docs/trigger-dev.md](docs/trigger-dev.md)** before touching that
-integration. It records platform behaviours verified by experiment, several of
-which contradict Trigger.dev's own docs — notably that a registered prompt
-cannot be removed by any means, and that `resolve()` silently strips template
-variables so it must never be used to read a prompt for editing.
+All three implement `PromptFlowClient` (`packages/core/src/backends/`) and none
+is privileged. A per-backend capability table drives which controls the UI
+offers, because they are not equivalent: Trigger.dev prompts are code artifacts
+with no create or delete API at all, and PostHog is text-only, carries no tags,
+and archives rather than deletes.
+
+Two rules to keep in mind when touching this layer:
+
+- **Capabilities are declared, not discovered** (`backends/index.ts`). Add a
+  flag rather than letting a caller discover a gap by hitting an error.
+  `deletePrompt` is deliberately tri-state — `"delete" | "archive" | false` —
+  because a boolean has to lie about one of the three backends. Use
+  `deleteVerb()` for any UI copy naming the operation.
+- **Backends are not exported from the core barrel.** They pull in Node-only
+  SDKs; a client component importing a pure helper from `@promptflow/core`
+  would otherwise drag those into the browser bundle and fail to build. Import
+  from `@promptflow/core/backends`.
+
+Platform findings for each, with a Verified/Unverified split, live in
+**[docs/posthog.md](docs/posthog.md)** and
+**[docs/trigger-dev.md](docs/trigger-dev.md)**. Read the relevant one before
+touching either integration — several entries contradict the vendors' own
+documentation:
+
+- A registered Trigger.dev prompt cannot be removed by any means, and
+  `resolve()` silently strips template variables, so it must never be used to
+  read a prompt for editing.
+- PostHog's content field is `prompt`, not `content` as its docs say, and its
+  list envelope is `{results}`, not `{data}`. Both fail silently — the wrong
+  field name yields `undefined` or an empty list with no error.
 
 ### Tag Conventions
 PromptFlow layers **namespace conventions** on Langfuse's plain-string tags:

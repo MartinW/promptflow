@@ -1,7 +1,8 @@
 # Trigger.dev backend — notes and findings
 
-PromptFlow can use Trigger.dev as its prompt backend instead of Langfuse, and
-can route Playground generation through a Trigger.dev task. This document
+PromptFlow can use Trigger.dev as its prompt backend instead of Langfuse or
+PostHog, and can route Playground generation through a Trigger.dev task.
+(PostHog's equivalent write-up is [docs/posthog.md](posthog.md).) This document
 records how that works and — more importantly — the platform behaviours we
 verified by experiment, several of which differ from the official docs.
 
@@ -453,20 +454,38 @@ and say how you tested.
 
 ## Architecture: the backends are peers
 
-Both backends live in `packages/core/src/backends` behind one interface, so
-neither is privileged and the CLI and MCP server can reach either:
+All three backends live in `packages/core/src/backends` behind one interface, so
+none is privileged and the CLI and MCP server can reach any of them:
 
 ```
 packages/core/src/backends/
   client.ts           the neutral PromptFlowClient interface (pure types)
   index.ts            createPromptBackend() + capabilitiesOf()
   langfuse.ts         createLangfuseClient
+  posthog.ts          createPostHogClient
   triggerdev.ts       createTriggerDevClient
   triggerdev-runs.ts  run tag + call-history mapping
 ```
 
 Build a client with `createPromptBackend({ kind, ... })` rather than a
 per-backend factory, so callers stay backend-agnostic.
+
+### The capability model covers three backends
+
+`BackendCapabilities` carries nine flags, and two of them exist because a third
+backend made a boolean insufficient:
+
+- **`deletePrompt` is tri-state** — `"delete" | "archive" | false`. Langfuse
+  deletes, PostHog only archives, Trigger.dev does neither, and a boolean has to
+  lie about one of them: folding archive into `false` hides a removal PostHog can
+  really perform, while folding it into `true` labels an archive button "delete
+  permanently". The strings are truthy and `false` is falsy, so an existing
+  `if (capabilities.deletePrompt)` gate still reads correctly — only copy naming
+  the operation has to branch, and `deleteVerb()` supplies the word.
+- **`nativeComposition`** records that PostHog resolves prompt-to-prompt
+  references itself, server-side. Trigger.dev has no composition at all.
+- **`environments`** describes PostHog and Trigger.dev scoping prompts per
+  environment. Descriptive only — an environment is folded into the credentials.
 
 ### Capabilities are declared, not discovered
 

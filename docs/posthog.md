@@ -135,7 +135,17 @@ failure this client could have. So `getPrompt` checks what came back: if a
 label was requested and the returned version does not carry it, or a version
 was requested and a different one arrived, it throws `not_found` itself.
 
-`resolve=false` is accepted here too (HTTP 200), and is always sent.
+`resolve=false` is accepted here too (HTTP 200).
+
+**This client always sends it.** PromptFlow's editor round-trips the body, so
+saving resolved text would silently inline a reference and destroy it. Note the
+asymmetry that follows: the Langfuse client sends no `resolve` param, so
+Langfuse's own default (expand) applies, while PostHog reads never expand. That
+is harmless here because this repo has no composition layer — nothing resolves
+`@@@` tags client-side either — but it means a runtime consumer reading a
+PostHog prompt through PromptFlow gets raw reference tags. PromptFlow Next makes
+`resolve` an explicit per-call option on all backends; see its
+`docs/projects.md`.
 
 ### `latest` is a reserved label and 404s
 

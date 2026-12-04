@@ -1,14 +1,16 @@
 ---
 title: Introduction
-description: A better UI for Langfuse prompt management.
+description: A better UI for prompt management, over Langfuse, PostHog or Trigger.dev.
 slug: /
 ---
 
-PromptFlow is an open-core frontend for the prompt-management half of [Langfuse](https://langfuse.com), built for authoring and iteration. Langfuse handles storage; PromptFlow handles the editor experience: tag-first organisation, an integrated playground, and a CLI + MCP server so prompts are accessible everywhere.
+PromptFlow is an open-core frontend for prompt management, built for authoring and iteration. A **prompt backend** handles storage; PromptFlow handles the editor experience: tag-first organisation, an integrated playground, and a CLI + MCP server so prompts are accessible everywhere.
+
+Three backends are supported — [Langfuse](https://langfuse.com), [PostHog](https://posthog.com) and [Trigger.dev](https://trigger.dev) — one per deployment, selected by environment variables. They are not equivalent: Trigger.dev prompts are code artifacts that cannot be created through its API, and PostHog is text-only with no tags and archive instead of delete. PromptFlow declares each backend's capabilities up front and disables controls it cannot support, rather than letting you discover the gap by hitting an error. See [Configuration](/web/configuration) for the full comparison.
 
 ## Ecosystem
 
-One Langfuse-backed prompt registry, multiple ways to interact with it:
+One prompt registry, multiple ways to interact with it:
 
 <CardGroup cols={2}>
   <Card title="Web App" icon="browser" href="/quickstart">
@@ -39,18 +41,18 @@ One Langfuse-backed prompt registry, multiple ways to interact with it:
                               │
               ┌───────────────▼──────────────┐
               │  packages/core               │
-              │  Typed Langfuse client,      │
+              │  Typed backend client,       │
               │  tag utilities, validators   │
               └───────────────┬──────────────┘
                               │ HTTPS
                               ▼
                    ┌──────────────────┐
-                   │  Langfuse API    │
+                   │   Backend API    │
                    │  (BYO keys)      │
                    └──────────────────┘
 ```
 
-The CLI and MCP server call Langfuse directly with their own credentials — they are unaffected by any web app authentication you configure.
+The CLI and MCP server call the backend directly with their own credentials — they are unaffected by any web app authentication you configure.
 
 ## License
 
