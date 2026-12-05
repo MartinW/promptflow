@@ -107,6 +107,23 @@ error (`packages/core/src/backends/index.ts`).
 | Call history | yes | yes, needs `query:read` | rebuilt from tagged runs |
 | Resolves references itself | no | **yes**, server-side | no |
 
+### PostHog API key scopes
+
+PostHog keys are scoped per capability, unlike a Langfuse keypair — so a key
+that browses prompts fine can still be refused for call history:
+
+| Scope | Needed for | Without it |
+|---|---|---|
+| `llm_prompt:read` | Browsing and reading prompts | **Nothing works** |
+| `llm_prompt:write` | Creating prompts, publishing versions, setting labels | Read-only |
+| `query:read` | **Prompt call history**, read from LLM analytics events | The Call history panel explains the missing scope instead of listing runs |
+| `project:read` | The real project name in the header | Falls back to "PostHog" |
+
+The last two are optional and degrade rather than breaking the app. Call history
+additionally needs your app to capture `$ai_prompt_name` and
+`$ai_prompt_version` on its `$ai_generation` events — the scope lets PromptFlow
+read them, but something has to write them first.
+
 Deep dives, including the platform behaviours we measured that contradict the
 vendors' own docs: **[docs/posthog.md](docs/posthog.md)** and
 **[docs/trigger-dev.md](docs/trigger-dev.md)**. Both keep a Verified/Unverified

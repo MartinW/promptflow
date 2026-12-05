@@ -67,7 +67,7 @@ export default async function PromptDetailPage({
 
   const [allVersions, callHistory, declared] = await Promise.all([
     loadAllVersions(name).catch(() => null),
-    loadCallHistory(name).catch(() => null),
+    loadCallHistory(name),
     declaredPromptIds(),
   ]);
   const orphaned = isOrphan(name, declared);
@@ -380,10 +380,9 @@ function CallHistorySection({
   observations,
   backend,
 }: {
-  observations: PromptObservation[] | null;
+  observations: CallHistory;
   backend: Backend;
 }) {
-  if (!observations) return null;
 
   // Only Trigger.dev wraps a generation in an outer unit of work, so the
   // task-time column would be an empty column anywhere else.
@@ -392,13 +391,24 @@ function CallHistorySection({
   return (
     <section className="mt-12 pt-6 border-t border-border">
       <h2 className="text-xs uppercase tracking-wide text-muted-foreground mb-3">Call history</h2>
-      {observations.length === 0 ? (
+      {observations.kind === "unavailable" ? (
+        <p className="text-sm text-muted-foreground">{observations.reason}</p>
+      ) : observations.observations.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {backend === "triggerdev" ? (
             <>
               No runs for this prompt yet. History is built from Trigger.dev runs tagged by the
               Playground, so it covers runs PromptFlow dispatched — model calls made elsewhere in
               your code won't appear unless they tag their run the same way.
+            </>
+          ) : backend === "posthog" ? (
+            <>
+              No generations linked to this prompt yet. Capture{" "}
+              <code className="font-mono">$ai_prompt_name</code> and{" "}
+              <code className="font-mono">$ai_prompt_version</code> on your{" "}
+              <code className="font-mono">$ai_generation</code> events to link them here. Reading
+              them also needs the <code className="font-mono">query:read</code> scope on the API
+              key, in addition to <code className="font-mono">llm_prompt:read</code>.
             </>
           ) : (
             <>
@@ -442,7 +452,7 @@ function CallHistorySection({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {observations.map((obs) => (
+                {observations.observations.map((obs) => (
                   <tr key={obs.id} className="hover:bg-muted/20">
                     <td className="px-4 py-2 font-mono text-xs text-muted-foreground whitespace-nowrap">
                       {new Date(obs.startTime).toLocaleString()}
@@ -483,9 +493,31 @@ function CallHistorySection({
   );
 }
 
-async function loadCallHistory(name: string): Promise<PromptObservation[]> {
-  const client = getServerClient();
-  return client.getPromptObservations(name, { limit: 20 });
+/**
+ * Call history, or the reason there isn't any.
+ *
+ * Distinguishing "no generations yet" from "we couldn't ask" matters: PostHog
+ * needs a `query:read` scope on top of `llm_prompt:read`, and swallowing that
+ * 403 left the section silently absent with no hint that one scope was the
+ * fix. The backend client already produces an actionable message; this keeps it.
+ */
+type CallHistory =
+  | { kind: "ok"; observations: PromptObservation[] }
+  | { kind: "unavailable"; reason: string };
+
+async function loadCallHistory(name: string): Promise<CallHistory> {
+  try {
+    const client = getServerClient();
+    return { kind: "ok", observations: await client.getPromptObservations(name, { limit: 20 }) };
+  } catch (err) {
+    return {
+      kind: "unavailable",
+      reason:
+        err instanceof PromptFlowError
+          ? err.message
+          : "Couldn't load call history from the prompt backend.",
+    };
+  }
 }
 
 /**

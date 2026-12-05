@@ -59,8 +59,12 @@ PostHog keys are scoped per capability, unlike a Langfuse keypair:
 |---|---|
 | `llm_prompt:read` | Browsing and reading prompts — **required** |
 | `llm_prompt:write` | Creating prompts, publishing versions, setting labels |
-| `query:read` | Prompt call history (optional; the section is empty without it) |
-| `project:read` | Showing the project name in the header (optional) |
+| `query:read` | **Prompt call history.** Optional: without it the Call history panel names the missing scope rather than listing runs. |
+| `project:read` | Showing the project name in the header (optional; falls back to "PostHog") |
+
+Call history also needs your application to capture `$ai_prompt_name` and
+`$ai_prompt_version` on its `$ai_generation` events. The scope lets PromptFlow
+read them; something has to write them first.
 
 ### Trigger.dev
 

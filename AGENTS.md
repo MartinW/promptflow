@@ -121,6 +121,10 @@ documentation:
 - PostHog's content field is `prompt`, not `content` as its docs say, and its
   list envelope is `{results}`, not `{data}`. Both fail silently — the wrong
   field name yields `undefined` or an empty list with no error.
+- PostHog keys are scoped per capability. Call history needs `query:read` **in
+  addition to** `llm_prompt:read`, and the project name needs `project:read`.
+  Both degrade rather than erroring, so don't "fix" an empty Call history panel
+  by changing the query — check the key's scopes first.
 
 ### Tag Conventions
 PromptFlow layers **namespace conventions** on Langfuse's plain-string tags:
