@@ -5,15 +5,15 @@ alongside Langfuse and Trigger.dev. This document records how that works and —
 more importantly — the platform behaviours we verified by experiment, **several
 of which contradict PostHog's own documentation**.
 
-Everything under "Verified" was measured against a real project (`253172` on
-`https://eu.posthog.com`, Dec 2026) using a `phx_` personal API key scoped to
-`llm_prompt:read` only. Anything we could not confirm is listed separately as
+Everything under "Verified" was measured against a real EU-region PostHog
+project (Dec 2026) using a `phx_` personal API key scoped to `llm_prompt:read`
+only. Anything we could not confirm is listed separately as
 unverified; please don't promote it to fact without testing.
 
 Reproduce the read paths at any time with:
 
 ```bash
-POSTHOG_PERSONAL_API_KEY=phx_... POSTHOG_PROJECT_ID=253172 \
+POSTHOG_PERSONAL_API_KEY=phx_... POSTHOG_PROJECT_ID=12345 \
 POSTHOG_HOST=https://eu.posthog.com \
 bun run packages/core/scripts/smoke-posthog.ts
 ```
@@ -87,7 +87,7 @@ docs don't specify. Reading `data` gives an empty list with no error — the sam
 silent-failure shape as the `prompt`/`content` trap.
 
 `limit`, `offset` and `ordering` query params are honoured. Note the `next` URL
-comes back pointing at `/api/projects/253172/...` rather than
+comes back pointing at `/api/projects/<project_id>/...` rather than
 `/api/environments/...` — both path forms work and the API canonicalises to
 `projects`.
 
@@ -356,10 +356,10 @@ is only ever set to serve prompts.
 
 ```bash
 # CLI
-POSTHOG_PERSONAL_API_KEY=phx_... POSTHOG_PROJECT_ID=253172 promptflow list
+POSTHOG_PERSONAL_API_KEY=phx_... POSTHOG_PROJECT_ID=12345 promptflow list
 
 # MCP server
-POSTHOG_PERSONAL_API_KEY=phx_... POSTHOG_PROJECT_ID=253172 promptflow-mcp
+POSTHOG_PERSONAL_API_KEY=phx_... POSTHOG_PROJECT_ID=12345 promptflow-mcp
 ```
 
 The CLI also persists these to `~/.promptflow/config.json` as `posthogApiKey`,
