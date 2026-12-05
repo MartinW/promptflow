@@ -179,7 +179,9 @@ function NotConfigured() {
       <Card className="p-8 space-y-4">
         <h1 className="text-xl font-semibold">No prompt backend configured</h1>
         <p className="text-sm text-muted-foreground">
-          Set one of these in <code className="font-mono">.env</code> and restart the server.
+          Set one of these in <code className="font-mono">.env</code> and restart the server. If
+          more than one is present, the most specific wins: Trigger.dev, then PostHog, then
+          Langfuse.
         </p>
 
         <div className="space-y-2">
@@ -190,6 +192,25 @@ function NotConfigured() {
             LANGFUSE_PUBLIC_KEY=pk-lf-...{"\n"}LANGFUSE_SECRET_KEY=sk-lf-...{"\n"}
             LANGFUSE_BASE_URL=https://cloud.langfuse.com
           </pre>
+        </div>
+
+        <div className="space-y-2">
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">
+            PostHog — prompt management, text only
+          </p>
+          <pre className="text-xs font-mono bg-muted rounded-md p-4 leading-6">
+            POSTHOG_PERSONAL_API_KEY=phx_...{"\n"}POSTHOG_PROJECT_ID=12345{"\n"}
+            POSTHOG_HOST=https://us.posthog.com
+          </pre>
+          <p className="text-xs text-muted-foreground">
+            All three are required — PostHog Cloud is region-split, so there is no safe default
+            host. Use an app host, not an ingestion host (
+            <code className="font-mono">us.i.posthog.com</code>). Prompts are text-only and carry
+            no tags, and removal archives rather than deletes. The key needs{" "}
+            <code className="font-mono">llm_prompt:read</code>, plus{" "}
+            <code className="font-mono">llm_prompt:write</code> to edit and{" "}
+            <code className="font-mono">query:read</code> for call history.
+          </p>
         </div>
 
         <div className="space-y-2">
